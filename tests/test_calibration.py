@@ -383,11 +383,14 @@ def test_false_triggers_are_counted_per_lit_hour() -> None:
 def test_a_frame_on_each_edge_keeps_its_visit_recorded() -> None:
     """Three visits are recorded whole only through frames exactly on an edge
     (visit_specs). Kills `<=` made `<` at either edge of Replay.feed's test, and
-    `<` made `<=` at _Run's dark gate: each leaves its visit under COVERAGE_POOR."""
+    `<` made `<=` at _Run's dark gate: each leaves its visit under COVERAGE_POOR.
+    And `<` made `<=` at scan_peaks' gate, which drops the dusk visit's sitting
+    frames from its peaks; every visit has the same frames."""
     result = run(visit_specs())
 
     assert result.outcomes is not None
     assert [o.poorly_recorded for o in result.outcomes] == [0, 0, 0, 0, 0]
+    assert len({len(visit.peaks.cleans) for visit in result.visits}) == 1
 
 
 def test_the_run_s_own_threshold_sets_how_many_may_be_poorly_recorded() -> None:
