@@ -256,21 +256,57 @@ SERVICE = "catdetector"
 RUN_SETTINGS = ("METRICS_CSV", "MOTION_THRESHOLD", "DARK_BRIGHTNESS", "MOTION_TIMEOUT")
 
 
+class SettingsUnread(Exception):
+    """The service's run settings could not be read; the message says why."""
+
+
 def service_environment() -> dict[str, str]:
     """The run settings the service's unit and drop-ins set, which a shell does not
-    see; empty without systemd or the service."""
+    see. Raises SettingsUnread with the cause when there are none to read."""
     try:
         shown = subprocess.run(  # noqa: S603 -- fixed command
-            ["systemctl", "show", SERVICE, "--property=Environment", "--value"],  # noqa: S607 -- systemctl from PATH
+            ["systemctl", "show", SERVICE, "--property=LoadState,Environment"],  # noqa: S607 -- systemctl from PATH
             capture_output=True,
             text=True,
             check=True,
             timeout=10,
         ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return {}
-    pairs = (item.partition("=") for item in shlex.split(shown))
-    return {key: value for key, _, value in pairs if key in RUN_SETTINGS}
+        found = run_settings(shown)
+    except subprocess.CalledProcessError as failed:
+        cause = f"exit status {failed.returncode}: {' '.join(failed.stderr.split())}"
+        raise SettingsUnread(cause) from failed
+    except subprocess.TimeoutExpired as failed:
+        raise SettingsUnread(f"no answer in {failed.timeout:g} s") from failed
+    except (OSError, ValueError) as failed:  # ValueError: an unbalanced quote
+        raise SettingsUnread(str(failed)) from failed
+    return found
+
+
+def run_settings(shown: str) -> dict[str, str]:
+    """The run settings in `systemctl show`'s LoadState and Environment lines. A
+    missing unit exits 0 with LoadState=not-found and an empty Environment."""
+    lines = (line.partition("=") for line in shown.splitlines())
+    properties = {name: value for name, _, value in lines}
+    state = properties.get("LoadState", "missing")
+    if state != "loaded":
+        raise SettingsUnread(f"the unit's LoadState is {state}")
+    environment = shlex.split(properties["Environment"])
+    pairs = (item.partition("=") for item in environment)
+    found = {key: value for key, _, value in pairs if key in RUN_SETTINGS}
+    if not found:
+        raise SettingsUnread(f"the unit sets none of {', '.join(RUN_SETTINGS)}")
+    return found
+
+
+def service_settings() -> tuple[dict[str, str], str]:
+    """The service's run settings and where they came from: this shell, with the
+    cause said, when systemctl cannot give them."""
+    try:
+        service = service_environment()
+    except SettingsUnread as cause:
+        log.warning("Calibrating with this shell's settings: systemctl: %s", cause)
+        return {}, f"this shell (systemctl: {cause})"
+    return service, "the catdetector service"
 
 
 def calibration_settings(
@@ -293,7 +329,7 @@ def calibration_settings(
 def calibrate_installation(args: argparse.Namespace) -> int:
     """Report the data run, stage what needs a look, and propose the settings.
     Safe beside the service. Returns the exit status."""
-    service = service_environment()
+    service, origin = service_settings()
     settings, metrics = calibration_settings(args, service)
     if not metrics or not pathlib.Path(metrics).is_file():
         log.error("--calibrate needs the data run's metrics CSV: --metrics PATH")
@@ -311,7 +347,6 @@ def calibrate_installation(args: argparse.Namespace) -> int:
         result.open_questions = db.staged_by(CALIBRATION_SOURCE)
     finally:
         db.close()
-    origin = "the catdetector service" if service else "this shell"
     lines = [
         (
             f"Settings from {origin}: MOTION_THRESHOLD={settings.motion_threshold},"
@@ -399,6 +434,8 @@ def _check_calibration(
 ) -> None:
     if args.calibrate and args.since is None:
         parser.error("--calibrate needs --since, the time the data run started")
+    if args.since and args.since.tzinfo:
+        parser.error("--since is the Pi's local time, without a UTC offset")
     if not args.calibrate and (args.since or args.metrics or args.boxes != BOXES):
         parser.error("--since, --metrics and --boxes need --calibrate")
 

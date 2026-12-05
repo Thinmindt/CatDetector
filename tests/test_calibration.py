@@ -538,7 +538,10 @@ def test_split_doubts_pair_one_cat_across_any_label_within_the_gap() -> None:
 
 
 def configure(monkeypatch: pytest.MonkeyPatch, db: CaptureDB, csv: Path) -> None:
-    monkeypatch.setattr("main.service_environment", dict)
+    def no_systemd() -> dict[str, str]:
+        raise main.SettingsUnread("no systemd here")
+
+    monkeypatch.setattr("main.service_environment", no_systemd)
     for name, value in (
         ("DB_PATH", str(db.path)),
         ("CAT_NAMES", CATS),
@@ -555,6 +558,7 @@ def test_calibrate_reports_and_stages_each_doubt_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     directory = tmp_path / "captures"
     specs = visit_specs()
@@ -578,6 +582,10 @@ def test_calibrate_reports_and_stages_each_doubt_once(
     assert main.run_command(args) == 0
     second = capsys.readouterr().out
 
+    assert first.startswith(
+        "Settings from this shell (systemctl: no systemd here): MOTION_THRESHOLD=150,"
+    )
+    assert "this shell's settings: systemctl: no systemd here" in caplog.text
     assert "Staged 3 event(s)" in first  # the three weakest
     assert "Provisional: 3 question(s)" in first
     assert "Staged 0 event(s)" in second
@@ -608,26 +616,83 @@ def test_ask_skips_unlabeled_and_staged_events_and_asks_once(
     assert kept.staged.reason == "a reviewer's own"
 
 
+def systemctl_printing(shown: str) -> Any:
+    def systemctl(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 0, stdout=shown)
+
+    return systemctl
+
+
+def systemctl_raising(error: Exception) -> Any:
+    def systemctl(*args: Any, **kwargs: Any) -> None:
+        raise error
+
+    return systemctl
+
+
 def test_the_service_s_drop_in_settings_are_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    shown = 'METRICS_CSV=/home/you/m.csv "MOTION_THRESHOLD=150" CAPTURE_HEARTBEAT_URL=x'
+    environment = (
+        'METRICS_CSV=/home/you/m.csv "MOTION_THRESHOLD=150" CAPTURE_HEARTBEAT_URL=x'
+    )
+    shown = f"Environment={environment}\nLoadState=loaded\n"
+    monkeypatch.setattr("main.subprocess.run", systemctl_printing(shown))
 
-    def systemctl(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(args, 0, stdout=shown + "\n")
-
-    monkeypatch.setattr("main.subprocess.run", systemctl)
-    service = main.service_environment()
+    service, origin = main.service_settings()
     assert service == {"METRICS_CSV": "/home/you/m.csv", "MOTION_THRESHOLD": "150"}
+    assert origin == "the catdetector service"
     args = main.parse_args(["--calibrate", "--since", "2026-09-16"])
     settings, metrics = main.calibration_settings(args, service)
     assert (settings.motion_threshold, metrics) == (150, "/home/you/m.csv")
 
-    def missing(*args: Any, **kwargs: Any) -> None:
-        raise FileNotFoundError("systemctl")
 
-    monkeypatch.setattr("main.subprocess.run", missing)
-    assert main.service_environment() == {}
+@pytest.mark.parametrize(
+    ("systemctl", "cause"),
+    [
+        (
+            systemctl_raising(
+                subprocess.CalledProcessError(
+                    1, "systemctl", stderr="System has not been booted with systemd.\n"
+                )
+            ),
+            "exit status 1: System has not been booted with systemd.",
+        ),
+        (
+            systemctl_raising(subprocess.TimeoutExpired("systemctl", 10)),
+            "no answer in 10 s",
+        ),
+        (
+            systemctl_raising(PermissionError(13, "Permission denied", "systemctl")),
+            "[Errno 13] Permission denied: 'systemctl'",
+        ),
+        (systemctl_printing(""), "the unit's LoadState is missing"),
+        # What systemd 255 prints for a unit it does not have, exiting 0.
+        (
+            systemctl_printing("Environment=\nLoadState=not-found\n"),
+            "the unit's LoadState is not-found",
+        ),
+        (
+            systemctl_printing("Environment=CAPTURE_HEARTBEAT_URL=x\nLoadState=loaded\n"),
+            "the unit sets none of METRICS_CSV, MOTION_THRESHOLD, DARK_BRIGHTNESS,"
+            " MOTION_TIMEOUT",
+        ),
+        (
+            systemctl_printing('Environment="METRICS_CSV=a\nLoadState=loaded\n'),
+            "No closing quotation",
+        ),
+    ],
+)
+def test_settings_systemctl_cannot_give_are_this_shell_s_with_the_cause(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    systemctl: Any,
+    cause: str,
+) -> None:
+    monkeypatch.setattr("main.subprocess.run", systemctl)
+
+    assert main.service_settings() == ({}, f"this shell (systemctl: {cause})")
+    assert f"systemctl: {cause}" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -638,6 +703,8 @@ def test_the_service_s_drop_in_settings_are_read(
         ["--metrics", "x.csv"],
         ["--boxes", "1,2"],
         ["--calibrate", "--since", "2026-09-16", "--boxes", "4"],
+        # The events' times are local and naive; an aware one cannot compare.
+        ["--calibrate", "--since", "2026-09-16T00:00+02:00"],
     ],
 )
 def test_calibrate_needs_since_and_its_options_need_calibrate(argv: list[str]) -> None:

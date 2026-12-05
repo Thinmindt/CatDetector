@@ -127,10 +127,15 @@ damaged are skipped and counted.
 
 A data run's `MOTION_THRESHOLD` and `METRICS_CSV` live in the service's drop-in,
 which a shell never sees, so `--calibrate` reads them with `systemctl show
-catdetector --property=Environment` and says where its settings came from;
-`--metrics` overrides the CSV. It holds the database open throughout, and with
-it the shared lock, so a `--regroup` cannot renumber the events between the
-count and the staging.
+catdetector --property=LoadState,Environment` and says where its settings came
+from; `--metrics` overrides the CSV. When systemctl cannot give them (no
+systemd, an error or a timeout, a unit whose `LoadState` is not `loaded`, which
+is how a missing unit answers while exiting 0, or a unit that sets none of the
+run settings), it uses this shell's and says why, on the report's first line,
+`Settings from this shell (systemctl: <cause>): …`, and in the log. It warns
+rather than refuses, since a run without systemd is expected. It holds the
+database open throughout, and with it the shared lock, so a `--regroup` cannot
+renumber the events between the count and the staging.
 
 ### Doubts go to the review queue, each once, and hold back the result
 
