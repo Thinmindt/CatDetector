@@ -16,13 +16,11 @@ import main
 from src.capture.motion_detector import MotionDetector
 from src.capture.motion_metrics import FIELDS
 from src.capture.motion_recorder import MotionRecorder
+from src.clips.format import MAX_CLIP, PRE_ROLL, WARMUP_FRAMES
 from src.clips.sidecar import iso
 from src.review.api import cat_labels
 from src.review.calibration import (
     COLUMNS,
-    MAX_CLIP,
-    PRE_ROLL,
-    WARMUP_FRAMES,
     Outcome,
     Peaks,
     Replay,
@@ -302,7 +300,7 @@ def test_windows_overlap_and_lookups_need_no_order() -> None:
     assert index.holding("2026-09-16T10:30") == []
 
 
-def test_the_columns_warmup_and_pre_roll_are_the_capture_side_s() -> None:
+def test_the_columns_and_the_capture_defaults_are_the_replay_s() -> None:
     assert set(COLUMNS) <= set(FIELDS)
     warmup = inspect.signature(MotionDetector).parameters["warmup_frames"]
     assert warmup.default == WARMUP_FRAMES

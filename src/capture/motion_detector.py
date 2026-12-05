@@ -8,6 +8,7 @@ import cv2
 
 from src.capture.motion_metrics import FrameMetrics, measure
 from src.clips.blob import Blob
+from src.clips.format import WARMUP_FRAMES
 from src.clips.frame import Frame
 
 log = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ class MotionDetector:
         motion_threshold: int,
         dark_brightness: float,
         mog2_history: int,
-        warmup_frames: int = 30,
+        warmup_frames: int = WARMUP_FRAMES,
     ) -> None:
         if warmup_frames < 0:
             raise ValueError("warmup_frames must not be negative")
