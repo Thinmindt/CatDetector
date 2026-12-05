@@ -752,7 +752,9 @@ def test_the_service_s_drop_in_settings_are_read(
             "the unit's LoadState is not-found",
         ),
         (
-            systemctl_printing("Environment=CAPTURE_HEARTBEAT_URL=x\nLoadState=loaded\n"),
+            systemctl_printing(
+                "Environment=CAPTURE_HEARTBEAT_URL=x\nLoadState=loaded\n"
+            ),
             (
                 "the unit sets none of METRICS_CSV, MOTION_THRESHOLD, DARK_BRIGHTNESS,"
                 " MOTION_TIMEOUT"
