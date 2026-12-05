@@ -742,6 +742,21 @@ def test_the_service_s_drop_in_settings_are_read(
     assert (settings.motion_threshold, metrics) == (150, "/home/you/m.csv")
 
 
+def test_the_settings_are_said_to_come_from_the_unit_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The origin names the unit systemctl was asked about, not a copy of its
+    name: renamed, the report still says where the settings came from."""
+    shown = "Environment=MOTION_THRESHOLD=150\nLoadState=loaded\n"
+    monkeypatch.setattr("main.SERVICE", "catcam")
+    monkeypatch.setattr(
+        "main.subprocess.run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, stdout=shown),
+    )
+
+    assert main.service_settings()[1] == "the catcam service"
+
+
 @pytest.mark.parametrize(
     ("systemctl", "cause"),
     [

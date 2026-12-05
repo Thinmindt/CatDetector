@@ -306,7 +306,7 @@ def service_settings() -> tuple[dict[str, str], str]:
     except SettingsUnreadError as cause:
         log.warning("Calibrating with this shell's settings: systemctl: %s", cause)
         return {}, f"this shell (systemctl: {cause})"
-    return service, "the catdetector service"
+    return service, f"the {SERVICE} service"
 
 
 def calibration_settings(
