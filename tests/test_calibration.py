@@ -21,6 +21,7 @@ from src.clips.sidecar import iso
 from src.review.api import cat_labels
 from src.review.calibration import (
     COLUMNS,
+    FRAME_AREA,
     Outcome,
     Peaks,
     Replay,
@@ -74,6 +75,7 @@ class Spec:
     peek: bool = False
     squat: int = 700  # the count while the cat sits still
     other_box: int | None = None  # a second box it stays in afterwards
+    squat_light: float = LIT  # the brightness while it sits
 
     @property
     def ended_at(self) -> datetime.datetime:
@@ -98,18 +100,27 @@ VISIT_SECONDS = 32
 
 def visit_specs() -> list[Spec]:
     """One visit an hour, so 25 of 60 fall at night; the cats and boxes in turn;
-    the weakest visit first, so later ones never undercut it."""
-    return [
+    the weakest visit first, so later ones never undercut it. The peaks are odd,
+    so every bound scaled from them is a fraction to round.
+
+    Three visits sit on an edge of the replay's tests: the first sits at half its
+    blob, 250, the band's lower edge; the 21st as the light comes on, the whole
+    frame changing, the plain rules' upper edge; the 41st at dusk, exactly as
+    bright as the dark gate."""
+    specs = [
         Spec(
             event_id=i + 1,
             started_at=START + datetime.timedelta(hours=i, minutes=10),
             label=CATS[i % 3],
             box=i % 3,
-            foreground=1000 + 10 * i,
-            clean=500 + 10 * i,
+            foreground=1001 + 10 * i,
+            clean=501 + 10 * i,
         )
         for i in range(VISITS)
     ]
+    specs[20] = replace(specs[20], squat=FRAME_AREA)
+    specs[40] = replace(specs[40], squat_light=SETTINGS.dark_brightness)
+    return specs
 
 
 TICK = datetime.timedelta(seconds=1 / FPS)
@@ -151,9 +162,11 @@ FLICKER = START + datetime.timedelta(hours=7, minutes=40)
 IN_THE_DARK = START + datetime.timedelta(hours=8, minutes=40)
 RESTART = START + datetime.timedelta(hours=11, minutes=40)
 # A not_cat event holding a visit-sized blob for 13 s, longer than nine visits in
-# ten, and one holding it for a frame.
+# ten, and one holding it for a frame; and one holding a blob larger than the
+# 57th of the 60 visit peaks, so not visit-sized, as long as the first.
 HIDDEN_CAT = START + datetime.timedelta(hours=9, minutes=40)
 PASSING = START + datetime.timedelta(hours=10, minutes=40)
+LARGER = START + datetime.timedelta(hours=12, minutes=40)
 
 
 def visit_frames(spec: Spec) -> list[str]:
@@ -178,10 +191,16 @@ def visit_frames(spec: Spec) -> list[str]:
             21 * FPS,  # a second past the visit's end, as the camera runs on
             spec.squat,
             min(spec.squat, spec.clean // 2),
+            spec.squat_light,
             box=still,
             warm=False,
         ),
     ]
+
+
+# The frames the detector acts on in one visit: the clip's first, a second of
+# quiet, 11 s at its peak and 21 s sitting; the warmup takes the quiet before.
+VISIT_FRAMES = 1 + FPS + 11 * FPS + 21 * FPS
 
 
 def seconds(n: float) -> datetime.timedelta:
@@ -199,6 +218,7 @@ def metrics_lines(specs: list[Spec]) -> list[str]:
     rows += burst(RESTART, WARMUP_FRAMES, 300_000, 300_000, warm=False)
     rows += burst(HIDDEN_CAT, 400, 300, 700)
     rows += burst(PASSING, 1, 300, 700)
+    rows += burst(LARGER, 400, 300, 1066)
     rows.sort()
     return [",".join(("x", *COLUMNS)), *rows]  # an extra column, to read by name
 
@@ -208,6 +228,7 @@ def not_cat_specs() -> list[Spec]:
         Spec(1001, HIDDEN_CAT, "not_cat", 0, 0, 0),
         Spec(1002, PASSING, "not_cat", 0, 0, 0),
         Spec(1003, PERSON, "not_cat", 0, 0, 0),
+        Spec(1004, LARGER, "not_cat", 0, 0, 0),
     ]
 
 
@@ -320,26 +341,67 @@ def test_a_finished_run_proposes_settings_that_miss_no_visit() -> None:
     assert [c.met for c in result.conditions] == [True, True, True, True, None, True]
     assert result.done
     assert result.outcomes is not None
-    by_rule = {str(o.rule): o for o in result.outcomes}
-    assert list(by_rule) == [
+    # The sweep's ceiling and the band's edges are rounded toward the visits:
+    # half the weakest foreground peak (500.5), half the weakest blob (250.5)
+    # and 1.25 times the strongest (1363.75).
+    assert [str(o.rule) for o in result.outcomes] == [
         "MOTION_THRESHOLD=150",
         "MOTION_THRESHOLD=300",
         "MOTION_THRESHOLD=500",
         "MOTION_THRESHOLD=500, held above 150",
-        "band 250-1363 px, 2 frames",
+        "band 250-1364 px, 2 frames",
     ]
     assert [o.missed for o in result.outcomes] == [0, 0, 0, 0, 0]
     assert all(o.median_coverage == 1.0 for o in result.outcomes)
-    # Outside the visits, 150 takes the person, the mid-sized change, the hidden
-    # cat and the passing frame; 300 and 500, held or not, only the person; the
-    # band the mid-sized change and the hidden cat. Nothing takes the flicker,
-    # the dark burst, the restart, or a visit's own first frame.
-    hours = 1 / result.outcomes[0].false_per_hour * 4
-    false = [round(o.false_per_hour * hours) for o in result.outcomes]
-    assert false == [4, 1, 1, 1, 2]
     assert chosen(result).rule == threshold_rule(500)
     text = "\n".join(report(result))
     assert "Environment=MOTION_THRESHOLD=500" in text
+
+
+def test_false_triggers_are_counted_per_lit_hour() -> None:
+    """The hours come from the fixture's frames, not from the result. Kills a
+    lit count (_Run.feed) that takes the warmup or the dark frames, or that
+    leaves out a frame exactly as bright as the dark gate."""
+    result = run(visit_specs())
+
+    assert result.outcomes is not None
+    # Each burst outside the visits after its warmup: the person, the mid-sized
+    # change, the flicker, the hidden cat, the passing frame and the larger
+    # blob; the dark burst and the restart's frames count none.
+    lit = VISITS * VISIT_FRAMES + 5 + 5 + 1 + 400 + 1 + 400
+    hours = lit / FPS / 3600
+    # Outside the visits, 150 takes the person, the mid-sized change, the hidden
+    # cat, the passing frame and the larger blob; 300 and 500, held or not, only
+    # the person; the band the mid-sized change, the hidden cat and the larger
+    # blob. Nothing takes the flicker, the dark burst, the restart, or a visit's
+    # own first frame.
+    per_hour = [false / hours for false in (5, 1, 1, 1, 3)]
+    assert [o.false_per_hour for o in result.outcomes] == pytest.approx(per_hour)
+
+
+def test_a_frame_on_each_edge_keeps_its_visit_recorded() -> None:
+    """Three visits are recorded whole only through frames exactly on an edge
+    (visit_specs). Kills `<=` made `<` at either edge of Replay.feed's test, and
+    `<` made `<=` at _Run's dark gate: each leaves its visit under COVERAGE_POOR."""
+    result = run(visit_specs())
+
+    assert result.outcomes is not None
+    assert [o.poorly_recorded for o in result.outcomes] == [0, 0, 0, 0, 0]
+
+
+def test_the_run_s_own_threshold_sets_how_many_may_be_poorly_recorded() -> None:
+    """Four visits where the cat sits below 500: 500 records them poorly, one more
+    than 60 visits allow over the run's own 150, so 300 is proposed. Kills the
+    sweep reversed in _rules, which puts 500 at proposal's plain[0]."""
+    specs = visit_specs()
+    for i in range(10, 14):
+        specs[i] = replace(specs[i], squat=400)
+    result = run(specs)
+
+    assert result.outcomes is not None
+    poorly = {str(o.rule): o.poorly_recorded for o in result.outcomes}
+    assert (poorly["MOTION_THRESHOLD=150"], poorly["MOTION_THRESHOLD=500"]) == (0, 4)
+    assert chosen(result).rule == threshold_rule(300)
 
 
 def test_a_threshold_that_closes_clips_on_a_still_cat_is_not_proposed() -> None:
@@ -361,13 +423,15 @@ def test_boxes_are_where_the_cat_stayed_not_where_it_came_in() -> None:
     result = run(specs)
 
     by_id = {visit.row.id: visit for visit in result.visits}
+    # Half its peak, as it sat: 250, the floor of half the weakest peak (250.5),
+    # which a floor rounded up in _with_boxes would not count.
     assert set(by_id[1].boxes) == {1, 3}
     assert set(by_id[2].boxes) == {2}
-    assert by_id[1].boxes[3] == 250  # half its peak, as it sat
+    assert by_id[1].boxes[3] == 250
     box_line = result.conditions[3].now
     assert box_line.split("; ") == [
-        "box 1: 20, weakest 500 px",
-        "box 2: 20, weakest 510 px",
+        "box 1: 20, weakest 501 px",
+        "box 2: 20, weakest 511 px",
         "box 3: 21, weakest 250 px",
     ]
 
@@ -382,6 +446,8 @@ def test_a_pass_through_a_box_does_not_count_as_using_it() -> None:
 
 
 def test_doubts_ask_about_the_weakest_visits_and_a_hidden_cat() -> None:
+    """Not about the larger blob: visit-sized ends at the visit peak at index
+    floor(59 * 0.95) = 56, 1061 px; an index rounded up reaches 1071 px."""
     result = run(visit_specs())
 
     asked = {(d.question, d.event_id) for d in result.doubts}
@@ -406,7 +472,7 @@ def test_a_visit_with_no_blob_is_left_out_and_asked_about() -> None:
     assert (len(result.visits), result.blank) == (59, 1)
     assert ("blank", 31) in {(d.question, d.event_id) for d in result.doubts}
     assert result.outcomes is not None
-    assert str(result.outcomes[-1].rule) == "band 250-1363 px, 2 frames"
+    assert str(result.outcomes[-1].rule) == "band 250-1364 px, 2 frames"
 
 
 def test_an_unfinished_run_says_what_is_missing_and_proposes_nothing() -> None:
