@@ -696,14 +696,22 @@ def test_ask_skips_unlabeled_and_staged_events_and_asks_once(
     assert kept.staged.reason == "a reviewer's own"
 
 
+def check_the_call(args: Any, kwargs: Any) -> None:
+    """The command whose output run_settings reads, made as main.py makes it: a
+    nonzero exit raised, the wait limited."""
+    command = ["systemctl", "show", "catdetector", "--property=LoadState,Environment"]
+    assert args == (command,)
+    assert kwargs == {
+        "capture_output": True,
+        "text": True,
+        "check": True,
+        "timeout": 10,
+    }
+
+
 def systemctl_printing(shown: str) -> Any:
     def systemctl(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        assert args[0] == [
-            "systemctl",
-            "show",
-            "catdetector",
-            "--property=LoadState,Environment",
-        ]
+        check_the_call(args, kwargs)
         return subprocess.CompletedProcess(args, 0, stdout=shown)
 
     return systemctl
@@ -711,6 +719,7 @@ def systemctl_printing(shown: str) -> Any:
 
 def systemctl_raising(error: Exception) -> Any:
     def systemctl(*args: Any, **kwargs: Any) -> None:
+        check_the_call(args, kwargs)
         raise error
 
     return systemctl
