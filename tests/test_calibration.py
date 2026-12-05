@@ -32,6 +32,7 @@ from src.review.calibration import (
     Window,
     WindowIndex,
     calibrate,
+    not_cat_doubts,
     proposal,
     read_frames,
     replay,
@@ -455,6 +456,18 @@ def test_doubts_ask_about_the_weakest_visits_and_a_hidden_cat() -> None:
     assert asked == expected | {("not_cat_blob", 1001)}
 
 
+def test_a_not_cat_held_as_long_as_the_shortest_visits_is_doubted() -> None:
+    """Enough is the span at index floor(15 * 0.10) = 1 of 16 sorted visits, 2 s;
+    an index rounded up reaches 3 s and lets a not_cat held 2.5 s pass."""
+    visits = [
+        Visit(visit_at(n, 0, 10).row, Peaks(clean=500, cleans=[500] * n * FPS))
+        for n in range(1, 17)
+    ]
+    held = Peaks(clean=500, cleans=[500] * (5 * FPS // 2))
+
+    assert [d.event_id for d in not_cat_doubts({7: held}, visits)] == [7]
+
+
 def test_open_questions_hold_back_the_settings() -> None:
     result = run(visit_specs())
     result.open_questions = 3
@@ -605,7 +618,7 @@ def test_split_doubts_pair_one_cat_across_any_label_within_the_gap() -> None:
 
 def configure(monkeypatch: pytest.MonkeyPatch, db: CaptureDB, csv: Path) -> None:
     def no_systemd() -> dict[str, str]:
-        raise main.SettingsUnread("no systemd here")
+        raise main.SettingsUnreadError("no systemd here")
 
     monkeypatch.setattr("main.service_environment", no_systemd)
     for name, value in (
@@ -740,8 +753,10 @@ def test_the_service_s_drop_in_settings_are_read(
         ),
         (
             systemctl_printing("Environment=CAPTURE_HEARTBEAT_URL=x\nLoadState=loaded\n"),
-            "the unit sets none of METRICS_CSV, MOTION_THRESHOLD, DARK_BRIGHTNESS,"
-            " MOTION_TIMEOUT",
+            (
+                "the unit sets none of METRICS_CSV, MOTION_THRESHOLD, DARK_BRIGHTNESS,"
+                " MOTION_TIMEOUT"
+            ),
         ),
         (
             systemctl_printing('Environment="METRICS_CSV=a\nLoadState=loaded\n'),

@@ -256,13 +256,13 @@ SERVICE = "catdetector"
 RUN_SETTINGS = ("METRICS_CSV", "MOTION_THRESHOLD", "DARK_BRIGHTNESS", "MOTION_TIMEOUT")
 
 
-class SettingsUnread(Exception):
+class SettingsUnreadError(Exception):
     """The service's run settings could not be read; the message says why."""
 
 
 def service_environment() -> dict[str, str]:
     """The run settings the service's unit and drop-ins set, which a shell does not
-    see. Raises SettingsUnread with the cause when there are none to read."""
+    see. Raises SettingsUnreadError with the cause when there are none to read."""
     try:
         shown = subprocess.run(  # noqa: S603 -- fixed command
             ["systemctl", "show", SERVICE, "--property=LoadState,Environment"],  # noqa: S607 -- systemctl from PATH
@@ -274,11 +274,11 @@ def service_environment() -> dict[str, str]:
         found = run_settings(shown)
     except subprocess.CalledProcessError as failed:
         cause = f"exit status {failed.returncode}: {' '.join(failed.stderr.split())}"
-        raise SettingsUnread(cause) from failed
+        raise SettingsUnreadError(cause) from failed
     except subprocess.TimeoutExpired as failed:
-        raise SettingsUnread(f"no answer in {failed.timeout:g} s") from failed
+        raise SettingsUnreadError(f"no answer in {failed.timeout:g} s") from failed
     except (OSError, ValueError) as failed:  # ValueError: an unbalanced quote
-        raise SettingsUnread(str(failed)) from failed
+        raise SettingsUnreadError(str(failed)) from failed
     return found
 
 
@@ -289,12 +289,12 @@ def run_settings(shown: str) -> dict[str, str]:
     properties = {name: value for name, _, value in lines}
     state = properties.get("LoadState", "missing")
     if state != "loaded":
-        raise SettingsUnread(f"the unit's LoadState is {state}")
+        raise SettingsUnreadError(f"the unit's LoadState is {state}")
     environment = shlex.split(properties["Environment"])
     pairs = (item.partition("=") for item in environment)
     found = {key: value for key, _, value in pairs if key in RUN_SETTINGS}
     if not found:
-        raise SettingsUnread(f"the unit sets none of {', '.join(RUN_SETTINGS)}")
+        raise SettingsUnreadError(f"the unit sets none of {', '.join(RUN_SETTINGS)}")
     return found
 
 
@@ -303,7 +303,7 @@ def service_settings() -> tuple[dict[str, str], str]:
     cause said, when systemctl cannot give them."""
     try:
         service = service_environment()
-    except SettingsUnread as cause:
+    except SettingsUnreadError as cause:
         log.warning("Calibrating with this shell's settings: systemctl: %s", cause)
         return {}, f"this shell (systemctl: {cause})"
     return service, "the catdetector service"
