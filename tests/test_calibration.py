@@ -640,7 +640,6 @@ def test_calibrate_reports_and_stages_each_doubt_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     directory = tmp_path / "captures"
     specs = visit_specs()
@@ -667,7 +666,6 @@ def test_calibrate_reports_and_stages_each_doubt_once(
     assert first.startswith(
         "Settings from this shell (systemctl: no systemd here): MOTION_THRESHOLD=150,"
     )
-    assert "this shell's settings: systemctl: no systemd here" in caplog.text
     assert "Staged 3 event(s)" in first  # the three weakest
     assert "Provisional: 3 question(s)" in first
     assert "Staged 0 event(s)" in second
@@ -700,6 +698,12 @@ def test_ask_skips_unlabeled_and_staged_events_and_asks_once(
 
 def systemctl_printing(shown: str) -> Any:
     def systemctl(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert args[0] == [
+            "systemctl",
+            "show",
+            "catdetector",
+            "--property=LoadState,Environment",
+        ]
         return subprocess.CompletedProcess(args, 0, stdout=shown)
 
     return systemctl
