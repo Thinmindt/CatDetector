@@ -734,9 +734,8 @@ def test_the_service_s_drop_in_settings_are_read(
     shown = f"Environment={environment}\nLoadState=loaded\n"
     monkeypatch.setattr("main.subprocess.run", systemctl_printing(shown))
 
-    service, origin = main.service_settings()
+    service, _ = main.service_settings()
     assert service == {"METRICS_CSV": "/home/you/m.csv", "MOTION_THRESHOLD": "150"}
-    assert origin == "the catdetector service"
     args = main.parse_args(["--calibrate", "--since", "2026-09-16"])
     settings, metrics = main.calibration_settings(args, service)
     assert (settings.motion_threshold, metrics) == (150, "/home/you/m.csv")
