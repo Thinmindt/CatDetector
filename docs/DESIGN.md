@@ -96,7 +96,7 @@ the only entry point.
 |---|---|---|
 | `src/capture/` | everything that touches the camera: `camera_manager`, `motion_detector`, `motion_recorder`, `motion_metrics`, `clip_transfer`, `capture_heartbeat`, `web_streamer` | `picamera2`, `src.clips` |
 | `src/review/` | everything that reads the share and serves the labeler: `clip_scan`, `capture_db`, `event_grouping`, `clip_frames`, `strips_ahead`, `timeline`, `api`, `calibration` | `src.clips`, never `picamera2` |
-| `src/clips/` | what both sides agree a clip is: `format` (suffixes, `partial_name()`, `CAMERA_FPS`, `H264_BITRATE`, `ANALYSIS_SIZE`), `sidecar`, `blob`, `frame` | the standard library and numpy only |
+| `src/clips/` | what both sides agree a clip is: `format` (suffixes, `partial_name()`, `CAMERA_FPS`, `H264_BITRATE`, `ANALYSIS_SIZE`, and `WARMUP_FRAMES`, `PRE_ROLL`, `MAX_CLIP`, the detector's and recorder's defaults that calibration's replay repeats), `sidecar`, `blob`, `frame` | the standard library and numpy only |
 
 The 6 decisions behind it, with their evidence:
 [design/system.md](design/system.md#the-system-at-a-glance).

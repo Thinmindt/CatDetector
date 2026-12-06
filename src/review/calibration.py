@@ -14,7 +14,13 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Final
 
-from src.clips.format import ANALYSIS_SIZE, CAMERA_FPS
+from src.clips.format import (
+    ANALYSIS_SIZE,
+    CAMERA_FPS,
+    MAX_CLIP,
+    PRE_ROLL,
+    WARMUP_FRAMES,
+)
 from src.clips.sidecar import iso
 from src.review.timeline import TimelineRow, box_at
 
@@ -56,16 +62,10 @@ SHORTEST_VISITS_SHARE = 0.10
 # The detector logs the frame that starts a clip a moment before the clip's
 # recorded start, so an event's span reaches back this far.
 WINDOW_LEAD = datetime.timedelta(seconds=1)
-# After a restart the detector ignores its first frames while MOG2 learns the
-# scene (MotionDetector's warmup_frames); a gap this long in the CSV is a restart.
-WARMUP_FRAMES = 30
+# A gap this long in the CSV is a restart, after which the detector ignores its
+# first WARMUP_FRAMES. A clip's PRE_ROLL reaches no further back than the end of
+# the clip before it.
 RESTART_GAP_SECONDS = 2.0
-# A clip starts with the ring buffer's footage (MotionRecorder's buffer_seconds),
-# no further back than the end of the clip before it.
-PRE_ROLL = datetime.timedelta(seconds=5)
-# The recorder closes a clip this long (MotionRecorder's max_clip_seconds); the
-# next trigger opens another.
-MAX_CLIP = datetime.timedelta(seconds=300)
 
 # The metrics CSV's columns this reads, by the header motion_metrics writes.
 COLUMNS = (

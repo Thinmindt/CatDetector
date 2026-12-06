@@ -18,7 +18,9 @@ from src.clips.format import (
     CAMERA_FPS,
     CLIP_SUFFIX,
     H264_BITRATE,
+    MAX_CLIP,
     PARTIAL_SUFFIX,
+    PRE_ROLL,
     final_name,
     partial_name,
 )
@@ -105,8 +107,8 @@ class MotionRecorder:
         *,
         motion_timeout: float,
         file_prefix: str = "cat_video",
-        buffer_seconds: int = 5,
-        max_clip_seconds: float = 300,
+        buffer_seconds: int = int(PRE_ROLL.total_seconds()),
+        max_clip_seconds: float = MAX_CLIP.total_seconds(),
         min_free_bytes: int = 1_000_000_000,
         metrics: MetricsLog | None = None,
     ) -> None:
