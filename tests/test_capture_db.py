@@ -24,6 +24,7 @@ from conftest import (
 
 import main
 from src.clips.sidecar import CloseReason, read_sidecar
+from src.review.api import cat_labels
 from src.review.capture_db import CaptureDB, DatabaseInUseError, JoinRefusedError
 
 # --- ingest and labels ------------------------------------------------------
@@ -731,6 +732,26 @@ def test_a_peek_can_be_cleared_and_shows_on_the_timeline(
     assert not db.get(peek.id).peek
     assert not any(row.peek for row in db.timeline_rows())
     assert not db.set_peek(999, True)
+
+
+def test_a_label_that_is_not_a_cat_clears_the_peek(tmp_path: Path) -> None:
+    directory = tmp_path / "captures"
+    visit(directory, 0)
+    db: Any = CaptureDB(
+        tmp_path / "captures.db",
+        gap_seconds=GAP,
+        box_distance_px=DISTANCE,
+        cat_labels=cat_labels(("Ada", "Bea")),
+    )
+    try:
+        db.ingest(directory)
+        event = db.next_to_review()
+        for value, kept in (("Ada", True), ("multiple", True), ("not_cat", False)):
+            db.set_peek(event.id, True)
+            db.set_label(event.id, value)
+            assert db.get(event.id).peek is kept, value
+    finally:
+        db.close()
 
 
 def walk_labeled(db: Any) -> list[Any]:

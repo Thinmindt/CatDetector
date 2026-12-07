@@ -231,11 +231,13 @@ class CaptureDB:
         *,
         gap_seconds: float,
         box_distance_px: float,
+        cat_labels: tuple[str, ...] = ("cat",),
         hold_wait_seconds: float = HOLD_WAIT_SECONDS,
     ) -> None:
         self.path = Path(path)
         self.gap_seconds = gap_seconds
         self.box_distance_px = box_distance_px
+        self.cat_labels = cat_labels
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._holder = self._hold(
@@ -645,12 +647,15 @@ class CaptureDB:
 
     @serialized
     def set_label(self, event_id: int, value: str, source: str = "human") -> None:
-        """Write or overwrite one event's label, which takes it out of the queue."""
+        """Write or overwrite one event's label, which takes it out of the queue.
+        A label that is not a cat's clears the peek."""
         with self._conn:
             self._write_label(
                 event_id, Label(value, datetime.datetime.now().isoformat(), source)
             )
             self._unstage(event_id)
+            if value not in self.cat_labels:
+                self._clear_peek(self._clip_ids(event_id))
 
     @serialized
     def stage(self, event_id: int, reason: str, source: str) -> bool:

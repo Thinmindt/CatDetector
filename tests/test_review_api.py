@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import make_clip_file, visit
+from conftest import DISTANCE, GAP, make_clip_file, visit
 from flask import Flask
 
-from src.review.api import Review, create_review_blueprint
+from src.review.api import Review, cat_labels, create_review_blueprint
+from src.review.capture_db import CaptureDB
 from src.review.clip_frames import ClipFrames
 
 CATS = ("Ada", "Bea")
@@ -281,18 +283,25 @@ def test_a_cat_may_not_take_a_reserved_or_repeated_name(
 
 
 @pytest.fixture
-def walks(db: Any, tmp_path: Path) -> tuple[Any, list[int]]:
+def walks(tmp_path: Path) -> Iterator[tuple[Any, list[int]]]:
     """Five visits in time order, the first and third of two clips each,
-    labeled Ada, -, -, not_cat, Ada. Returns the client and the event ids."""
+    labeled Ada, -, -, not_cat, Ada. Yields the client and the event ids."""
     directory = tmp_path / "captures"
     for start, *offsets in ((0, 40), (500,), (1000, 40), (1500,), (2000,)):
         visit(directory, start, *offsets)
+    db = CaptureDB(
+        tmp_path / "captures.db",
+        gap_seconds=GAP,
+        box_distance_px=DISTANCE,
+        cat_labels=cat_labels(CATS),
+    )
     db.ingest(directory)
     client = client_for(db, tmp_path, CATS)
     ids = walk(client, "")
     for index, value in ((0, "Ada"), (3, "not_cat"), (4, "Ada")):
         client.post(f"/api/review/{ids[index]}/label", json={"value": value})
-    return client, ids
+    yield client, ids
+    db.close()
 
 
 def walk(client: Any, walk_filter: str) -> list[int]:

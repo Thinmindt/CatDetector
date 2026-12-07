@@ -188,6 +188,7 @@ def open_db() -> CaptureDB:
         Config.DB_PATH,
         gap_seconds=Config.EVENT_GAP_SECONDS,
         box_distance_px=Config.EVENT_BOX_DISTANCE_PX,
+        cat_labels=cat_labels(Config.CAT_NAMES),
     )
 
 
