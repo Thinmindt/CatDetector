@@ -24,7 +24,7 @@ from conftest import (
 
 import main
 from src.clips.sidecar import CloseReason, read_sidecar
-from src.review.capture_db import CaptureDB, DatabaseInUseError
+from src.review.capture_db import CaptureDB, DatabaseInUseError, JoinRefusedError
 
 # --- ingest and labels ------------------------------------------------------
 
@@ -354,6 +354,61 @@ def test_join_with_no_later_event_is_none(db: Any, tmp_path: Path) -> None:
     assert db.join(db.next_to_review().id) is None
 
 
+def test_a_refused_join_leaves_no_trace(
+    db: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "captures"
+    visit(directory, 0)
+    visit(directory, 500)
+    db.ingest(directory)
+    first, second = walk_queue(db)
+    apart = [[clip.path] for clip in (*first.clips, *second.clips)]
+    monkeypatch.setattr(db, "_grouped_paths", lambda: apart)
+    before = contents(db)
+
+    with pytest.raises(JoinRefusedError):
+        db.join(first.id)
+
+    assert contents(db) == before
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda db, directory, event: db.ingest(directory),
+        lambda db, directory, event: db.regroup(),
+        lambda db, directory, event: db.split(event.clips[1].id),
+        lambda db, directory, event: db.join(event.id),
+    ],
+    ids=["register", "regroup", "split", "join"],
+)
+def test_a_writer_that_fails_part_way_writes_nothing(
+    db: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write: Any
+) -> None:
+    directory = tmp_path / "captures"
+    visit(directory, 0, 40)
+    visit(directory, 500)
+    db.ingest(directory)
+    event = db.next_to_review()
+    visit(directory, 1000)
+
+    def interrupted(**_: Any) -> None:
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(db, "_settle_peeks", interrupted)
+    before = contents(db)
+
+    with pytest.raises(RuntimeError, match="interrupted"):
+        write(db, directory, event)
+
+    assert contents(db) == before
+
+
+def contents(db: Any) -> list[str]:
+    """Every row, as the database's own connection sees it, uncommitted included."""
+    return list(db._conn.iterdump())
+
+
 def test_next_multi_walks_the_multi_clip_events_in_order(
     db: Any, tmp_path: Path
 ) -> None:
@@ -676,6 +731,25 @@ def test_a_peek_can_be_cleared_and_shows_on_the_timeline(
     assert not db.get(peek.id).peek
     assert not any(row.peek for row in db.timeline_rows())
     assert not db.set_peek(999, True)
+
+
+def test_a_label_that_is_not_a_cat_clears_the_peek(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "captures"
+    visit(directory, 0)
+    monkeypatch.setattr("main.Config.DB_PATH", str(tmp_path / "captures.db"))
+    monkeypatch.setattr("main.Config.CAT_NAMES", ("Ada", "Bea"))
+    db: Any = main.open_db()
+    try:
+        db.ingest(directory)
+        event = db.next_to_review()
+        for value, kept in (("Ada", True), ("multiple", True), ("not_cat", False)):
+            db.set_peek(event.id, True)
+            db.set_label(event.id, value)
+            assert db.get(event.id).peek is kept, value
+    finally:
+        db.close()
 
 
 def walk_labeled(db: Any) -> list[Any]:

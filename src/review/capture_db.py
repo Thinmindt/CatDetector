@@ -221,6 +221,8 @@ class CaptureDB:
     Media stays on the share; this holds paths and labels only. Every instance
     holds a shared lock on a file beside the database for as long as it is open,
     so an operation that renumbers events can tell when another process has it.
+    Each write runs in `with self._conn:`, which commits it whole or, if it
+    raises, rolls all of it back.
     """
 
     def __init__(
@@ -229,11 +231,13 @@ class CaptureDB:
         *,
         gap_seconds: float,
         box_distance_px: float,
+        cat_labels: tuple[str, ...] = ("cat",),
         hold_wait_seconds: float = HOLD_WAIT_SECONDS,
     ) -> None:
         self.path = Path(path)
         self.gap_seconds = gap_seconds
         self.box_distance_px = box_distance_px
+        self.cat_labels = cat_labels
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._holder = self._hold(
@@ -305,10 +309,10 @@ class CaptureDB:
     def _register(self, found: list[FoundClip]) -> int:
         """Insert the clips and place any new ones in events."""
         now = datetime.datetime.now().isoformat()
-        added = sum(self._insert_new(clip, now) for clip in found)
-        if added:
-            self._place_clips(keep_events=True, by_reviewer=False)
-        self._conn.commit()
+        with self._conn:
+            added = sum(self._insert_new(clip, now) for clip in found)
+            if added:
+                self._place_clips(keep_events=True, by_reviewer=False)
         return added
 
     def _insert_new(self, clip: FoundClip, now: str) -> int:
@@ -346,8 +350,8 @@ class CaptureDB:
                 f"{self.path} is open in another process; stop it before regrouping"
             ) from None
         try:
-            self._place_clips(keep_events=False, by_reviewer=False)
-            self._conn.commit()
+            with self._conn:
+                self._place_clips(keep_events=False, by_reviewer=False)
         finally:
             fcntl.flock(self._holder, fcntl.LOCK_SH)
 
@@ -361,19 +365,19 @@ class CaptureDB:
         ).fetchone()
         if row is None:
             return
-        self._conn.execute(
-            "UPDATE clip SET boundary = ?, joins = NULL WHERE id = ?",
-            (Boundary.SPLIT.value, clip_id),
-        )
-        self._place_clips(keep_events=True, by_reviewer=True)
-        moved = self._conn.execute(
-            "SELECT event_id FROM clip WHERE id = ?", (clip_id,)
-        ).fetchone()
-        if moved["event_id"] != row["event_id"]:
+        with self._conn:
             self._conn.execute(
-                "DELETE FROM label WHERE event_id = ?", (moved["event_id"],)
+                "UPDATE clip SET boundary = ?, joins = NULL WHERE id = ?",
+                (Boundary.SPLIT.value, clip_id),
             )
-        self._conn.commit()
+            self._place_clips(keep_events=True, by_reviewer=True)
+            moved = self._conn.execute(
+                "SELECT event_id FROM clip WHERE id = ?", (clip_id,)
+            ).fetchone()
+            if moved["event_id"] != row["event_id"]:
+                self._conn.execute(
+                    "DELETE FROM label WHERE event_id = ?", (moved["event_id"],)
+                )
 
     @serialized
     def join(self, event_id: int) -> Event | None:
@@ -389,16 +393,16 @@ class CaptureDB:
         this, following = self.get(event_id), self.get(next_id)
         if this is None or following is None:
             return None
-        joined = self._merge(this, following)
-        self._conn.commit()
-        return joined
+        with self._conn:
+            return self._merge(this, following)
 
     def _merge(self, this: Event, following: Event) -> Event:
         """Make each clip continue the one before it in time, then place them.
 
         The events' clips can interleave, and an override naming a later clip is
         never honored, so the first clip of the later event is not enough.
-        Raises JoinRefusedError, with nothing changed, if they cannot be grouped.
+        Raises JoinRefusedError if they cannot be grouped, for the caller's
+        transaction to undo what this wrote.
         """
         for event in (this, following):
             if event.started_at is None:
@@ -419,7 +423,6 @@ class CaptureDB:
         self._place_clips(keep_events=True, by_reviewer=True)
         joined = self.get(min(this.id, following.id))
         if joined is None or len(joined.clips) != len(merged):
-            self._conn.rollback()
             raise JoinRefusedError(
                 f"#{this.id} and #{following.id} could not be grouped"
             )
@@ -497,11 +500,7 @@ class CaptureDB:
             int(row["event_id"]) for row in self._conn.execute(EVENTS_PARTLY_PEEK)
         ]
         for event_id in partly:
-            clip_ids = self._clip_ids(event_id)
-            self._conn.execute(
-                f"DELETE FROM peek WHERE clip_id IN ({self._marks(clip_ids)})",  # noqa: S608 -- placeholders, not values
-                clip_ids,
-            )
+            self._clear_peek(self._clip_ids(event_id))
             if stage and event_id in self._labeled_event_ids(None):
                 self._stage(event_id, Staging(PEEK_GREW, self._now(), "grouping"))
 
@@ -648,12 +647,15 @@ class CaptureDB:
 
     @serialized
     def set_label(self, event_id: int, value: str, source: str = "human") -> None:
-        """Write or overwrite one event's label, which takes it out of the queue."""
-        self._write_label(
-            event_id, Label(value, datetime.datetime.now().isoformat(), source)
-        )
-        self._unstage(event_id)
-        self._conn.commit()
+        """Write or overwrite one event's label, which takes it out of the queue.
+        A label that is not a cat's clears the peek."""
+        with self._conn:
+            self._write_label(
+                event_id, Label(value, datetime.datetime.now().isoformat(), source)
+            )
+            self._unstage(event_id)
+            if value not in self.cat_labels:
+                self._clear_peek(self._clip_ids(event_id))
 
     @serialized
     def stage(self, event_id: int, reason: str, source: str) -> bool:
@@ -662,9 +664,8 @@ class CaptureDB:
         Stored against the event's first clip. Returns False if there is no
         such event.
         """
-        staged = self._stage(event_id, Staging(reason, self._now(), source))
-        self._conn.commit()
-        return staged
+        with self._conn:
+            return self._stage(event_id, Staging(reason, self._now(), source))
 
     @serialized
     def stage_labeled(
@@ -694,9 +695,8 @@ class CaptureDB:
         so no earlier staging is overwritten. Returns how many were staged."""
         wanted = set(event_ids) & self._stageable_event_ids()
         staging = Staging(reason, self._now(), source)
-        staged = sum(self._stage(event_id, staging) for event_id in sorted(wanted))
-        self._conn.commit()
-        return staged
+        with self._conn:
+            return sum(self._stage(event_id, staging) for event_id in sorted(wanted))
 
     @serialized
     def ask(self, questions: list[tuple[int, str, str]], source: str) -> int:
@@ -706,11 +706,13 @@ class CaptureDB:
         """
         stageable = self._stageable_event_ids()
         staged = 0
-        for event_id, question, reason in questions:
-            if event_id in stageable and self._ask(event_id, question, reason, source):
-                stageable.discard(event_id)
-                staged += 1
-        self._conn.commit()
+        with self._conn:
+            for event_id, question, reason in questions:
+                if event_id in stageable and self._ask(
+                    event_id, question, reason, source
+                ):
+                    stageable.discard(event_id)
+                    staged += 1
         return staged
 
     def _ask(self, event_id: int, question: str, reason: str, source: str) -> bool:
@@ -810,19 +812,22 @@ class CaptureDB:
         clip_ids = self._clip_ids(event_id)
         if not clip_ids:
             return False
-        if peek:
-            noted_at = self._now()
-            self._conn.executemany(
-                "INSERT OR IGNORE INTO peek (clip_id, noted_at) VALUES (?, ?)",
-                [(clip_id, noted_at) for clip_id in clip_ids],
-            )
-        else:
-            self._conn.execute(
-                f"DELETE FROM peek WHERE clip_id IN ({self._marks(clip_ids)})",  # noqa: S608 -- placeholders, not values
-                clip_ids,
-            )
-        self._conn.commit()
+        with self._conn:
+            if peek:
+                noted_at = self._now()
+                self._conn.executemany(
+                    "INSERT OR IGNORE INTO peek (clip_id, noted_at) VALUES (?, ?)",
+                    [(clip_id, noted_at) for clip_id in clip_ids],
+                )
+            else:
+                self._clear_peek(clip_ids)
         return True
+
+    def _clear_peek(self, clip_ids: list[int]) -> None:
+        self._conn.execute(
+            f"DELETE FROM peek WHERE clip_id IN ({self._marks(clip_ids)})",  # noqa: S608 -- placeholders, not values
+            clip_ids,
+        )
 
     def _is_peek(self, event_id: int) -> bool:
         if not self._clip_ids(event_id):
@@ -846,17 +851,17 @@ class CaptureDB:
         if event is None or not event.clips:
             return
         clip_ids = [clip.id for clip in event.clips]
-        self._conn.execute(
-            f"DELETE FROM poop_count WHERE clip_id IN ({self._marks(clip_ids)})",  # noqa: S608 -- placeholders, not values
-            clip_ids,
-        )
         noted_at = datetime.datetime.now().isoformat()
-        self._conn.executemany(
-            "INSERT INTO poop_count (clip_id, box, count, noted_at)"
-            " VALUES (?, ?, ?, ?)",
-            [(clip_ids[0], box, count, noted_at) for box, count in counts.items()],
-        )
-        self._conn.commit()
+        with self._conn:
+            self._conn.execute(
+                f"DELETE FROM poop_count WHERE clip_id IN ({self._marks(clip_ids)})",  # noqa: S608 -- placeholders, not values
+                clip_ids,
+            )
+            self._conn.executemany(
+                "INSERT INTO poop_count (clip_id, box, count, noted_at)"
+                " VALUES (?, ?, ?, ?)",
+                [(clip_ids[0], box, count, noted_at) for box, count in counts.items()],
+            )
 
     def _poop_counts(self, clip_ids: list[int]) -> dict[int, int]:
         """Poops per box for an event, from whichever of its clips carries them."""
