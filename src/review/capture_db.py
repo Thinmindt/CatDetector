@@ -498,11 +498,7 @@ class CaptureDB:
             int(row["event_id"]) for row in self._conn.execute(EVENTS_PARTLY_PEEK)
         ]
         for event_id in partly:
-            clip_ids = self._clip_ids(event_id)
-            self._conn.execute(
-                f"DELETE FROM peek WHERE clip_id IN ({self._marks(clip_ids)})",  # noqa: S608 -- placeholders, not values
-                clip_ids,
-            )
+            self._clear_peek(self._clip_ids(event_id))
             if stage and event_id in self._labeled_event_ids(None):
                 self._stage(event_id, Staging(PEEK_GREW, self._now(), "grouping"))
 
@@ -819,11 +815,14 @@ class CaptureDB:
                     [(clip_id, noted_at) for clip_id in clip_ids],
                 )
             else:
-                self._conn.execute(
-                    f"DELETE FROM peek WHERE clip_id IN ({self._marks(clip_ids)})",  # noqa: S608 -- placeholders, not values
-                    clip_ids,
-                )
+                self._clear_peek(clip_ids)
         return True
+
+    def _clear_peek(self, clip_ids: list[int]) -> None:
+        self._conn.execute(
+            f"DELETE FROM peek WHERE clip_id IN ({self._marks(clip_ids)})",  # noqa: S608 -- placeholders, not values
+            clip_ids,
+        )
 
     def _is_peek(self, event_id: int) -> bool:
         if not self._clip_ids(event_id):
