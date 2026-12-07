@@ -185,8 +185,10 @@ when the Pi goes quiet.
    stops and names the commit to return to until the Pi is repaired. As the
    checkout's owner, on `main`, put it back on that commit with `git reset
    --keep <commit>` if it is not there already, then run `uv sync --locked` and
-   `sudo systemctl restart catdetector`, and delete
-   `/var/lib/catdetector/failed`.
+   `sudo systemctl restart catdetector`. Last, mark the failed commit rolled
+   back with the `echo … | sudo tee /var/lib/catdetector/failed` line the
+   journal gives, so that it waits for the branch to move like any other.
+   Deleting the file instead retries that commit on the next run.
 
    The timer leaves the Pi alone while the checkout is on another branch, has
    uncommitted changes to tracked files or has commits of its own, and while

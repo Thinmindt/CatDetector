@@ -45,10 +45,11 @@ healthy() {
 }
 
 failed='' result='' before=''
-[ ! -e "$state/failed" ] || read -r failed result before <"$state/failed"
+[ ! -e "$state/failed" ] || read -r failed result before <"$state/failed" || true
 if [ "$result" = rollback-failed ]; then
     echo "stopped: the rollback from $failed failed. Put main back on $before," \
-        "run uv sync --locked, restart catdetector, then delete $state/failed"
+        "run uv sync --locked, restart catdetector, then mark it rolled back:" \
+        "echo \"$failed rolled-back $before\" | sudo tee $state/failed"
     exit 1
 fi
 

@@ -144,14 +144,17 @@ outside the LAN reaches it.
   costs two restarts once rather than every 10 minutes. It is skipped until the
   branch moves. After a rollback that failed, the Pi may be on the failed commit
   or half synced, so every run stops before the fetch, names the commit to
-  return to and fails, until someone repairs the Pi and deletes the file. The
-  `deployed` file keeps the last good line. Two stops of up to 60 s and two windows put the worst case at
-  about 5 minutes.
+  return to and fails, until someone repairs the Pi and marks the commit rolled
+  back, the line the message gives; deleting the file would retry it. The
+  `deployed` file keeps the last good line. Two stops of up to 60 s and two
+  windows put the worst case at about 5 minutes.
 - **The commit to roll back to is written down first**, in
   `/var/lib/catdetector/deploying`, and removed when the run ends. A run cut off
   mid-deploy by a power cut leaves the checkout on a commit nothing checked; the
   next run finds the file, checks that commit, and rolls back to the one before
-  it if it fails. Only a checkout at the branch's commit, with no such file,
+  it if it fails. If the branch has moved back meanwhile, the run is skipped
+  like any other move back, and nothing checks that commit until the branch
+  moves forward. Only a checkout at the branch's commit, with no such file,
   counts as already deployed.
 - **The rollback leaves another branch alone.** If the checkout has left `main`
   by then, it does not reset, and the result is `rollback-failed`.

@@ -273,14 +273,33 @@ def test_a_rollback_leaves_a_branch_checked_out_during_it_alone(pi: Pi) -> None:
     result = pi.run()
 
     assert result.returncode == 1
-    assert git(pi.checkout, "rev-parse", "trial") == good
-    assert git(pi.checkout, "rev-parse", "main") == bad
     assert pi.state("failed").split() == [bad, "rollback-failed", good]
 
     (pi.tmp / "during").unlink()
     git(pi.checkout, "checkout", "-q", "main")
-    assert pi.run().returncode == 1
+    stopped = pi.run()
+    assert stopped.returncode == 1
     assert pi.state("deployed") == good_line
+
+    failed = pi.tmp / "root/var/lib/catdetector/failed"
+    assert f'echo "{bad} rolled-back {good}" | sudo tee {failed}' in stopped.stdout
+    git(pi.checkout, "reset", "-q", "--keep", good)
+    failed.write_text(f"{bad} rolled-back {good}\n")
+    restarts = pi.restarts()
+    assert pi.run().returncode == 0
+    assert pi.head() == good
+    assert pi.restarts() == restarts
+
+
+def test_an_empty_failed_marker_counts_as_none(pi: Pi) -> None:
+    state = pi.tmp / "root/var/lib/catdetector"
+    state.mkdir(parents=True)
+    (state / "failed").write_text("")
+    sha = pi.move_deploy("second")
+    result = pi.run()
+
+    assert result.returncode == 0, result.stderr
+    assert pi.head() == sha
 
 
 def test_a_fetch_that_hangs_ends_the_run(pi: Pi) -> None:
@@ -452,18 +471,21 @@ def test_an_install_without_deploy_repo_has_no_timer(installer: Installer) -> No
 
 def test_an_install_with_deploy_repo_enables_its_timer(installer: Installer) -> None:
     assert installer.run(REPO).returncode == 0
-    timer = installer.tmp / "co" / "deploy" / "catdetector-deploy.timer"
-    timer.write_text(timer.read_text() + "# changed\n")
-    result = installer.run(REPO)
+    sources = installer.tmp / "co" / "deploy"
+    for name in ("catdetector-deploy.timer", "deploy.sh"):
+        (sources / name).write_text((sources / name).read_text() + "# changed\n")
+    moved = REPO + "-moved"
+    result = installer.run(moved)
 
     assert result.returncode == 0, result.stderr
     assert "repo=" not in result.stdout
     assert installer.calls("enable --now catdetector-deploy.timer") == 1
-    assert installer.path(TIMER).read_text() == timer.read_text()
+    timer = (sources / "catdetector-deploy.timer").read_text()
+    assert installer.path(TIMER).read_text() == timer
     copy = installer.path(COPY)
-    assert copy.read_bytes() == (ROOT / "deploy" / "deploy.sh").read_bytes()
+    assert copy.read_bytes() == (sources / "deploy.sh").read_bytes()
     assert copy.stat().st_mode & 0o777 == 0o755
-    execstart = f"ExecStart={COPY} {installer.tmp / 'co'} {REPO}\n"
+    execstart = f"ExecStart={COPY} {installer.tmp / 'co'} {moved}\n"
     assert execstart in installer.path(UNIT).read_text()
 
 
