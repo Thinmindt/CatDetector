@@ -253,7 +253,7 @@ flowchart TB
   restart --> systemd
 ```
 
-The 9 decisions behind it, with their evidence:
+The 10 decisions behind it, with their evidence:
 [design/service.md](design/service.md#running-as-a-service).
 
 ## From clips to events

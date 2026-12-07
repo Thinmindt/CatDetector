@@ -38,6 +38,14 @@ BUFFER_SECONDS = RECORDER["buffer_seconds"].default
 MB_A_MINUTE = H264_BITRATE * 60 / 8 / 1e6
 UNIT = (ROOT / "deploy" / "catdetector.service.in").read_text()
 RESTART_SECONDS = re.findall(r"^RestartSec=(\d+)$", UNIT, re.MULTILINE)[0]
+STOP_SECONDS = int(re.findall(r"^TimeoutStopSec=(\d+)$", UNIT, re.MULTILINE)[0])
+TIMER = (ROOT / "deploy" / "catdetector-deploy.timer").read_text()
+BOOT_MINUTES = re.findall(r"^OnBootSec=(\d+)min$", TIMER, re.MULTILINE)[0]
+PERIOD_MINUTES = re.findall(r"^OnUnitActiveSec=(\d+)min$", TIMER, re.MULTILINE)[0]
+DEPLOY = (ROOT / "deploy" / "deploy.sh").read_text()
+HEALTH_SECONDS = int(re.findall(r"^health_window=(\d+)$", DEPLOY, re.MULTILINE)[0])
+FETCH_SECONDS = re.findall(r"^fetch_timeout=(\d+)$", DEPLOY, re.MULTILINE)[0]
+ROLLBACK_MINUTES = (2 * STOP_SECONDS + 2 * HEALTH_SECONDS) / 60
 NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight"]
 
 
@@ -99,6 +107,22 @@ FIGURES = [
         ).replace("%", " %"),
     ),
     ("docs/design/review.md", f"carries the first {TIMELINE_ROWS_SENT} rows"),
+    ("README.md", f"checks that repository every {PERIOD_MINUTES} minutes"),
+    (
+        "docs/design/service.md",
+        f"{BOOT_MINUTES} minutes after boot and every {PERIOD_MINUTES} minutes",
+    ),
+    ("docs/design/service.md", f"rather than every {PERIOD_MINUTES} minutes"),
+    ("docs/design/service.md", f"owner on the Pi within {PERIOD_MINUTES} minutes"),
+    ("docs/design/service.md", f"**Health is a {HEALTH_SECONDS} s window**"),
+    ("docs/design/service.md", f"**The fetch has {FETCH_SECONDS} s.**"),
+    (
+        "docs/design/service.md",
+        (
+            f"Two stops of up to {STOP_SECONDS} s and two windows put the worst case "
+            f"at about {ROLLBACK_MINUTES:g} minutes"
+        ),
+    ),
     ("CLAUDE.md", f"**~{CAMERA_FPS} fps**"),
     ("CLAUDE.md", f"one that blocks for {s(CAPTURE_STALL_SECONDS)}"),
     ("CLAUDE.md", f"arms an `os._exit` after {s(STALL_EXIT_DEADLINE_SECONDS)}"),

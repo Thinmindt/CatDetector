@@ -150,6 +150,63 @@ when the Pi goes quiet.
    sudo systemctl edit catdetector      # add Environment= lines under [Service]
    ```
 
+7. **How a commit reaches the Pi**, if you want it to. Add the repository the
+   Pi should follow to `.env`, an address git can fetch without a login:
+
+   ```
+   DEPLOY_REPO=https://github.com/you/catdetector
+   ```
+
+   Then the script also installs a timer that checks that repository every 10
+   minutes; without `DEPLOY_REPO` it installs none and removes one installed
+   before. When the repository's
+   `deploy` branch names a commit the Pi does not run, the Pi pulls it, syncs
+   the venv, restarts the detector and checks that it stays up. Move the branch
+   to ship what is on `main`, the first time before the script runs:
+
+   ```
+   git push origin main:deploy
+   ```
+
+   To see which commit runs, and what the last checks did:
+
+   ```
+   cat /var/lib/catdetector/deployed    # repo, commit, dirty flag, host, UTC time, result
+   journalctl -u catdetector-deploy
+   ```
+
+   A deploy that fails rolls back to the commit before it and says so in the
+   journal. The failed commit is not tried again until the branch moves; to
+   retry it, run `sudo rm /var/lib/catdetector/failed`. A deploy that passes its
+   checks but is wrong is undone by a revert commit on `main`, moved to `deploy`
+   like any other: moving the branch back is skipped.
+
+   If the rollback fails too, the journal says `rollback-failed`, and every run
+   stops and names the commit to return to until the Pi is repaired. As the
+   checkout's owner, on `main`, put it back on that commit with `git reset
+   --keep <commit>` if it is not there already, then run `uv sync --locked` and
+   `sudo systemctl restart catdetector`. Last, mark the failed commit rolled
+   back with the `echo … | sudo tee /var/lib/catdetector/failed` line the
+   journal gives, so that it waits for the branch to move like any other.
+   Deleting the file instead retries that commit on the next run.
+
+   The timer leaves the Pi alone while the checkout is on another branch, has
+   uncommitted changes to tracked files or has commits of its own, and while
+   the service is stopped. So a branch can still be tried by hand, and the
+   camera freed for a test. A deploy changes the detector, not what deploys it:
+   a change to `deploy/deploy.sh` or the unit files under `deploy/` takes effect
+   when the script is run again, once `deployed` names the commit that made it;
+   run during a deploy, the script's restart fails that deploy's check.
+
+   To stop following the branch, remove `DEPLOY_REPO` and run the script again,
+   which removes the timer. To pause it instead, which a re-run of the script
+   leaves as it is, and to resume:
+
+   ```
+   sudo systemctl disable --now catdetector-deploy.timer
+   sudo systemctl enable --now catdetector-deploy.timer
+   ```
+
 ## Labeling visits
 
 The **Review** tab shows one visit at a time as a grid of stills, enough to tell
@@ -274,7 +331,9 @@ was tuned on may never reach it.
 ## Settings
 
 Settings come from `.env` in the checkout, or from the service's drop-in; the
-drop-in wins. `config.py` describes each one.
+drop-in wins. `config.py` describes each one. One more, `DEPLOY_REPO` (default
+none), is read by `deploy/install-service.sh` rather than the detector: install
+step 7 describes it.
 
 | setting | default | what it sets |
 |---|---|---|
