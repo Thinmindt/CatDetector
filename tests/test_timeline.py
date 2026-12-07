@@ -359,6 +359,6 @@ def test_the_timeline_query_scans_no_table_per_event(db: Any) -> None:
     finally:
         connection.close()
     correlated_scans = [
-        step[3] for step in plan if step[3].startswith(("SCAN f", "SCAN k"))
+        step[3] for step in plan if step[3].startswith(("SCAN f", "SCAN k", "SCAN p"))
     ]
     assert correlated_scans == []

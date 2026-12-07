@@ -24,7 +24,7 @@ from conftest import (
 
 import main
 from src.clips.sidecar import CloseReason, read_sidecar
-from src.review.capture_db import CaptureDB, DatabaseInUseError
+from src.review.capture_db import CaptureDB, DatabaseInUseError, JoinRefusedError
 
 # --- ingest and labels ------------------------------------------------------
 
@@ -352,6 +352,29 @@ def test_join_with_no_later_event_is_none(db: Any, tmp_path: Path) -> None:
     visit(directory, 0)
     db.ingest(directory)
     assert db.join(db.next_to_review().id) is None
+
+
+def test_a_refused_join_leaves_no_trace(
+    db: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "captures"
+    visit(directory, 0)
+    visit(directory, 500)
+    db.ingest(directory)
+    first, second = walk_queue(db)
+    apart = [[clip.path] for clip in (*first.clips, *second.clips)]
+    monkeypatch.setattr(db, "_grouped_paths", lambda: apart)
+    before = contents(db)
+
+    with pytest.raises(JoinRefusedError):
+        db.join(first.id)
+
+    assert contents(db) == before
+
+
+def contents(db: Any) -> list[str]:
+    """Every row, as the database's own connection sees it, uncommitted included."""
+    return list(db._conn.iterdump())
 
 
 def test_next_multi_walks_the_multi_clip_events_in_order(
