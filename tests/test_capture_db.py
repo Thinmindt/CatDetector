@@ -24,7 +24,6 @@ from conftest import (
 
 import main
 from src.clips.sidecar import CloseReason, read_sidecar
-from src.review.api import cat_labels
 from src.review.capture_db import CaptureDB, DatabaseInUseError, JoinRefusedError
 
 # --- ingest and labels ------------------------------------------------------
@@ -734,15 +733,14 @@ def test_a_peek_can_be_cleared_and_shows_on_the_timeline(
     assert not db.set_peek(999, True)
 
 
-def test_a_label_that_is_not_a_cat_clears_the_peek(tmp_path: Path) -> None:
+def test_a_label_that_is_not_a_cat_clears_the_peek(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     directory = tmp_path / "captures"
     visit(directory, 0)
-    db: Any = CaptureDB(
-        tmp_path / "captures.db",
-        gap_seconds=GAP,
-        box_distance_px=DISTANCE,
-        cat_labels=cat_labels(("Ada", "Bea")),
-    )
+    monkeypatch.setattr("main.Config.DB_PATH", str(tmp_path / "captures.db"))
+    monkeypatch.setattr("main.Config.CAT_NAMES", ("Ada", "Bea"))
+    db: Any = main.open_db()
     try:
         db.ingest(directory)
         event = db.next_to_review()
