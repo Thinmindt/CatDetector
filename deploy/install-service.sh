@@ -1,5 +1,6 @@
 #!/bin/bash
-# Installs the cat detector as a systemd service and (re)starts it. Safe to re-run.
+# Installs the cat detector as a systemd service and (re)starts it, with the
+# timer that deploys the deploy branch (deploy.sh). Safe to re-run.
 # The unit is built from catdetector.service.in for this checkout: its owner runs
 # the service, and the share named by NETWORK_SHARE_DIR in .env (default
 # /mnt/nas) becomes the mount unit it waits for.
@@ -28,8 +29,14 @@ fi
 sed -e "s|@USER@|$user|g" -e "s|@CHECKOUT@|$checkout|g" -e "s|@SHARE_MOUNT@|$share_mount|g" \
     catdetector.service.in > /etc/systemd/system/catdetector.service
 chmod 0644 /etc/systemd/system/catdetector.service
+install -m 0755 deploy.sh /usr/local/bin/catdetector-deploy
+sed -e "s|@CHECKOUT@|$checkout|g" catdetector-deploy.service.in \
+    > /etc/systemd/system/catdetector-deploy.service
+chmod 0644 /etc/systemd/system/catdetector-deploy.service
+install -m 0644 catdetector-deploy.timer /etc/systemd/system/catdetector-deploy.timer
 systemctl daemon-reload
 systemctl enable catdetector.service
 systemctl restart catdetector.service
+systemctl enable --now catdetector-deploy.timer
 
-systemctl --no-pager --lines=5 status catdetector.service
+systemctl --no-pager --lines=5 status catdetector.service catdetector-deploy.timer
