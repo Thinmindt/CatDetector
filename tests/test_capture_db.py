@@ -372,6 +372,38 @@ def test_a_refused_join_leaves_no_trace(
     assert contents(db) == before
 
 
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda db, directory, event: db.ingest(directory),
+        lambda db, directory, event: db.regroup(),
+        lambda db, directory, event: db.split(event.clips[1].id),
+        lambda db, directory, event: db.join(event.id),
+    ],
+    ids=["register", "regroup", "split", "join"],
+)
+def test_a_writer_that_fails_part_way_writes_nothing(
+    db: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write: Any
+) -> None:
+    directory = tmp_path / "captures"
+    visit(directory, 0, 40)
+    visit(directory, 500)
+    db.ingest(directory)
+    event = db.next_to_review()
+    visit(directory, 1000)
+
+    def interrupted(**_: Any) -> None:
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(db, "_settle_peeks", interrupted)
+    before = contents(db)
+
+    with pytest.raises(RuntimeError, match="interrupted"):
+        write(db, directory, event)
+
+    assert contents(db) == before
+
+
 def contents(db: Any) -> list[str]:
     """Every row, as the database's own connection sees it, uncommitted included."""
     return list(db._conn.iterdump())
