@@ -102,10 +102,11 @@ recorded which commit ran. So when `.env` sets `DEPLOY_REPO`,
 `deploy.sh` as root 5 minutes after boot and every 10 minutes after that. It
 fetches that repository's `deploy` branch anonymously over https, whatever the
 checkout's own remote is, so the Pi holds no key. The setting is opt-in, and
-names no repository by default, because a stranger's install would otherwise
-run whatever this project's maintainer moves the branch to. The Pi's one new connection is outbound and read-only; a push from
-CI would need an open port or a runner's token on the Pi, and nothing outside
-the LAN reaches it.
+names no repository by default, because a stranger's install would otherwise run
+whatever this project's maintainer moves the branch to; a re-run without it
+removes the timer. The Pi's one new connection is outbound and read-only; a push
+from CI would need an open port or a runner's token on the Pi, and nothing
+outside the LAN reaches it.
 
 - **It restarts only for a new commit.** A run whose checkout already holds the
   branch's commit restarts nothing: a restart costs about two seconds of
@@ -141,23 +142,27 @@ the LAN reaches it.
   journal line names both commits, and the failed commit goes in
   `/var/lib/catdetector/failed` with the rollback's result, so a bad commit
   costs two restarts once rather than every 10 minutes. It is skipped until the
-  branch moves; after a rollback that failed, every run says so and fails until
-  someone repairs the Pi and deletes the file. The `deployed` file keeps the
-  last good line. Two stops of up to 60 s and two windows put the worst case at
+  branch moves. After a rollback that failed, the Pi may be on the failed commit
+  or half synced, so every run stops before the fetch, names the commit to
+  return to and fails, until someone repairs the Pi and deletes the file. The
+  `deployed` file keeps the last good line. Two stops of up to 60 s and two windows put the worst case at
   about 5 minutes.
 - **The commit to roll back to is written down first**, in
   `/var/lib/catdetector/deploying`, and removed when the run ends. A run cut off
   mid-deploy by a power cut leaves the checkout on a commit nothing checked; the
   next run finds the file, checks that commit, and rolls back to the one before
-  it if it fails.
+  it if it fails. Only a checkout at the branch's commit, with no such file,
+  counts as already deployed.
 - **The rollback leaves another branch alone.** If the checkout has left `main`
   by then, it does not reset, and the result is `rollback-failed`.
 - **The timer runs an installed copy**, `/usr/local/bin/catdetector-deploy`,
   because the merge rewrites `deploy.sh` while it runs. A deploy never
   refreshes it: the script runs as root and the checkout belongs to its owner,
   so a refresh would let the owner's account write what root runs next. The copy
-  and the units change when root runs `install-service.sh` again, which enables
-  the timer on the first install only, so one disabled by hand stays disabled.
+  and the units change when root runs `install-service.sh` again. It installs
+  and enables the timer on the first install only, after the detector's restart,
+  so an install cut off before then enables it on the re-run, and a timer
+  disabled by hand stays disabled.
 
 The deploy line holds the repository, the commit, a dirty flag (always `no`,
 since a dirty checkout is skipped), the host, the UTC time and the result, and
