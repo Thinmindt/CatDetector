@@ -155,7 +155,9 @@ outside the LAN reaches it.
   it if it fails. If the branch has moved back meanwhile, the run is skipped
   like any other move back, and nothing checks that commit until the branch
   moves forward. Only a checkout at the branch's commit, with no such file,
-  counts as already deployed.
+  counts as already deployed. Each marker is flushed to disk before the step it
+  guards, `deploying` before the merge and `failed` before `deploying` is
+  removed, since a power cut can leave a file written seconds before it empty.
 - **The rollback leaves another branch alone.** If the checkout has left `main`
   by then, it does not reset, and the result is `rollback-failed`.
 - **The timer runs an installed copy**, `/usr/local/bin/catdetector-deploy`,

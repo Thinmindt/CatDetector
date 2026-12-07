@@ -40,6 +40,8 @@ STUBS = {
     '[ ! -e "$T/during" ] || . "$T/during"',
     "curl": 'if [ "$failing" = web-only ]; then r=false; else r=true; fi\n'
     'echo "{\\"detector\\":true,\\"recorder\\":$r}"',
+    "sync": 'd=no; [ ! -e "$(dirname "$1")/deploying" ] || d=yes\n'
+    'echo "${1##*/} head=$head deploying=$d: $(cat "$1")" >>"$T/sync.log"',
 }
 UV = '[ -n "$AS_OWNER" ] || exit 97; echo "$head" >>"$T/uv.log"; [ "$failing" != sync ]'
 LINE = (
@@ -247,6 +249,21 @@ def test_a_deploy_cut_off_midway_rolls_back_to_the_commit_before_it(pi: Pi) -> N
     assert result.returncode == 1
     assert pi.head() == good
     assert pi.state("failed").split() == [bad, "rolled-back", good]
+
+
+def test_each_marker_reaches_disk_before_the_step_it_guards(pi: Pi) -> None:
+    good = pi.move_deploy("good")
+    pi.run()
+    bad = pi.move_deploy("bad")
+    pi.fail("crash", bad)
+    pi.run()
+
+    log = pi.tmp / "sync.log"
+    synced = log.read_text().splitlines() if log.exists() else []
+    assert synced[-2:] == [
+        f"deploying head={good} deploying=yes: {good}",
+        f"failed head={good} deploying=yes: {bad} rolled-back {good}",
+    ]
 
 
 def test_a_branch_moved_back_after_a_deploy_cut_off_is_skipped(pi: Pi) -> None:

@@ -77,6 +77,7 @@ git_ merge-base --is-ancestor HEAD "$target" ||
     skip "the checkout has commits the deploy branch does not"
 
 echo "$previous" >"$state/deploying"
+sync "$state/deploying"
 if git_ merge --quiet --ff-only "$target" && sync_venv && restart && healthy; then
     line "$target" deployed | tee "$state/deployed"
     rm "$state/deploying"
@@ -88,6 +89,7 @@ if on_main && git_ reset --quiet --keep "$previous" && sync_venv && restart && h
     result=rolled-back
 fi
 echo "$target $result $previous" >"$state/failed"
+sync "$state/failed"
 rm "$state/deploying"
 line "$previous" "$result" "$target"
 exit 1
