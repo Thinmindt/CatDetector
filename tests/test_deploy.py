@@ -258,8 +258,7 @@ def test_each_marker_reaches_disk_before_the_step_it_guards(pi: Pi) -> None:
     pi.fail("crash", bad)
     pi.run()
 
-    log = pi.tmp / "sync.log"
-    synced = log.read_text().splitlines() if log.exists() else []
+    synced = (pi.tmp / "sync.log").read_text().splitlines()
     assert synced[-2:] == [
         f"deploying head={good} deploying=yes: {good}",
         f"failed head={good} deploying=yes: {bad} rolled-back {good}",
@@ -429,7 +428,6 @@ COPY = "/usr/local/bin/catdetector-deploy"
 INSTALLER_STUBS = {
     "id": "echo 0",
     "systemd-escape": "echo mnt-nas.mount",
-    "pgrep": "exit 1",
     "systemctl": 'echo "$*" >>"$T/systemctl.log"\n'
     '[ "$1" != restart ] || [ ! -e "$T/no-restart" ] || '
     '{ rm "$T/no-restart"; exit 1; }',
@@ -461,8 +459,7 @@ class Installer:
         return self.tmp / "root" / installed.lstrip("/")
 
     def calls(self, text: str) -> int:
-        log = self.tmp / "systemctl.log"
-        return log.read_text().count(text) if log.exists() else 0
+        return (self.tmp / "systemctl.log").read_text().count(text)
 
 
 @pytest.fixture
