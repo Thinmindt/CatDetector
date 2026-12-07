@@ -253,9 +253,6 @@ flowchart TB
   restart --> systemd
 ```
 
-A timer deploys the commit the repository's `deploy` branch names, and rolls
-back a deploy that leaves the service unhealthy.
-
 The 10 decisions behind it, with their evidence:
 [design/service.md](design/service.md#running-as-a-service).
 

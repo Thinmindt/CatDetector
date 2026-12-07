@@ -97,22 +97,31 @@ unit, so the unit is not tied to one account or directory.
 ### A timer deploys what the `deploy` branch names (2026-12-06)
 
 Deploying by hand over ssh once left the Pi running weeks-old code, and nothing
-recorded which commit ran. So `install-service.sh` also installs
-`catdetector-deploy.timer`, which runs `deploy.sh` as root 5 minutes after boot
-and every 10 minutes after that. It fetches the public repository's `deploy`
-branch anonymously over https, whatever the checkout's own remote is, so the Pi
-holds no key. The Pi's one new connection is outbound and read-only; a push from
+recorded which commit ran. So when `.env` sets `DEPLOY_REPO`,
+`install-service.sh` also installs `catdetector-deploy.timer`, which runs
+`deploy.sh` as root 5 minutes after boot and every 10 minutes after that. It
+fetches that repository's `deploy` branch anonymously over https, whatever the
+checkout's own remote is, so the Pi holds no key. The setting is opt-in, and
+names no repository by default, because a stranger's install would otherwise
+run whatever this project's maintainer moves the branch to. The Pi's one new connection is outbound and read-only; a push from
 CI would need an open port or a runner's token on the Pi, and nothing outside
 the LAN reaches it.
 
-- **It deploys only a new commit.** It compares the branch with the commit in
-  `/var/lib/catdetector/deployed`, so a run that finds nothing new restarts
-  nothing: a restart costs about two seconds of recording plus the ring's
-  pre-roll.
-- **It leaves a checkout under trial alone.** On a branch other than `main`,
-  with uncommitted changes to tracked files, or with commits the `deploy` branch
-  lacks, it logs which and does nothing, since the service runs whatever the
-  checkout holds.
+- **It restarts only for a new commit.** A run whose checkout already holds the
+  branch's commit restarts nothing: a restart costs about two seconds of
+  recording plus the ring's pre-roll. If `/var/lib/catdetector/deployed` does
+  not name that commit yet, as on a fresh install, the run writes the line with
+  the result `recorded`. A checkout moved behind the branch by hand is deployed
+  again.
+- **It leaves a Pi in use alone.** On a branch other than `main`, with
+  uncommitted changes to tracked files, with commits the `deploy` branch lacks,
+  or with the service stopped, it logs which and does nothing. The service runs
+  whatever the checkout holds, and it is stopped to free the camera, which takes
+  one process at a time. A branch moved back is skipped the same way, so a
+  healthy but wrong deploy is undone by a revert commit moved forward.
+- **The fetch has 300 s.** A `Type=oneshot` unit has no start timeout, and a
+  fetch stalled on a dropped connection would otherwise hold the unit, and with
+  it every later run.
 - **Git and uv run as the checkout's owner**, through `runuser`: root in the
   owner's checkout trips git's ownership check and leaves root-owned objects in
   `.git` that break the owner's next pull. `runuser` keeps root's PATH, so uv
@@ -123,26 +132,39 @@ the LAN reaches it.
   and `/api/status` reports `"recorder": true`. `active` alone is weak: with
   `Restart=on-failure` a crash-looping service reads active between crashes, and
   the web server answers before monitoring starts. The window covers the forced
-  stall exit, 60 s plus the restart. The recorder flag catches a start where the
-  recorder failed to build and only the live feed runs. A camera that delivers
-  no frames passes; the capture heartbeat is what reports that.
+  stall exit, 60 s plus the restart, so a camera that stops delivering frames
+  fails it too. The recorder flag catches a start where the recorder failed to
+  build and only the live feed runs. Frames that arrive but show nothing pass.
 - **A failed deploy rolls back**: `main` returns to the previous commit by
   `reset --keep`, `uv sync --locked` runs again (the failed sync may have left
   the venv half changed), and the service restarts and is checked again. The
   journal line names both commits, and the failed commit goes in
-  `/var/lib/catdetector/failed` and is skipped until the branch moves, so a bad
-  commit costs two restarts once rather than every 10 minutes. The `deployed`
-  file keeps the last good line. Two stops of up to 60 s and two windows put the
-  worst case at about 5 minutes.
+  `/var/lib/catdetector/failed` with the rollback's result, so a bad commit
+  costs two restarts once rather than every 10 minutes. It is skipped until the
+  branch moves; after a rollback that failed, every run says so and fails until
+  someone repairs the Pi and deletes the file. The `deployed` file keeps the
+  last good line. Two stops of up to 60 s and two windows put the worst case at
+  about 5 minutes.
+- **The commit to roll back to is written down first**, in
+  `/var/lib/catdetector/deploying`, and removed when the run ends. A run cut off
+  mid-deploy by a power cut leaves the checkout on a commit nothing checked; the
+  next run finds the file, checks that commit, and rolls back to the one before
+  it if it fails.
+- **The rollback leaves another branch alone.** If the checkout has left `main`
+  by then, it does not reset, and the result is `rollback-failed`.
 - **The timer runs an installed copy**, `/usr/local/bin/catdetector-deploy`,
-  because the merge rewrites `deploy.sh` while it runs. A healthy deploy
-  refreshes the copy.
+  because the merge rewrites `deploy.sh` while it runs. A deploy never
+  refreshes it: the script runs as root and the checkout belongs to its owner,
+  so a refresh would let the owner's account write what root runs next. The copy
+  and the units change when root runs `install-service.sh` again, which enables
+  the timer on the first install only, so one disabled by hand stays disabled.
 
 The deploy line holds the repository, the commit, a dirty flag (always `no`,
 since a dirty checkout is skipped), the host, the UTC time and the result, and
-goes to the journal too. Whoever can move `deploy` runs code as root on the Pi
-within 10 minutes; while the branch is moved by hand, that is whoever can push
-to the repository.
+goes to the journal too. Whoever can move `deploy` in the repository
+`DEPLOY_REPO` names runs code as the checkout's owner on the Pi within 10
+minutes, and as root once root re-runs `install-service.sh`; while the branch is
+moved by hand, that is whoever can push to the repository.
 
 ### After an unclean stop the camera stays busy ~10-15 s
 
