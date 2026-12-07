@@ -6,10 +6,11 @@
 #
 #   catdetector-deploy CHECKOUT REPOSITORY
 #
-# CATDETECTOR_ROOT puts the state under another root; the tests use it.
+# CATDETECTOR_ROOT puts the state under another root, and CATDETECTOR_STATUS_URL
+# names another status page; the tests use them.
 set -euo pipefail
 
-status_url=http://localhost:5000/api/status
+status_url=${CATDETECTOR_STATUS_URL:-http://localhost:5000/api/status}
 health_window=90
 fetch_timeout=300
 
@@ -43,28 +44,33 @@ healthy() {
         curl -sS -m 10 "$status_url" | grep -q '"recorder": *true'
 }
 
+failed='' result='' before=''
+[ ! -e "$state/failed" ] || read -r failed result before <"$state/failed"
+if [ "$result" = rollback-failed ]; then
+    echo "stopped: the rollback from $failed failed. Put main back on $before," \
+        "run uv sync --locked, restart catdetector, then delete $state/failed"
+    exit 1
+fi
+
 branch=$(git_ branch --show-current)
 [ "$branch" = main ] || skip "the checkout is on ${branch:-a detached HEAD}, not main"
 git_ diff --quiet HEAD || skip "the checkout has uncommitted changes to tracked files"
-[ "$(systemctl is-active catdetector.service || true)" != inactive ] ||
+[ "$(systemctl is-active catdetector.service)" != inactive ] ||
     skip "the service is stopped"
 
 as_owner timeout "$fetch_timeout" git -C "$checkout" fetch --quiet "$repo_url" deploy
 target=$(git_ rev-parse FETCH_HEAD)
+head=$(git_ rev-parse HEAD)
 deployed=$(sed -n 's/.* commit=\([0-9a-f]*\) .*/\1/p' "$state/deployed" 2>/dev/null || true)
 mkdir -p "$state"
-previous=$(cat "$state/deploying" 2>/dev/null || git_ rev-parse HEAD)
+previous=$(cat "$state/deploying" 2>/dev/null || echo "$head")
 
-if [ "$target" = "$previous" ]; then
+if [ "$target" = "$previous" ] && [ "$target" = "$head" ]; then
     [ "$target" = "$deployed" ] || line "$target" recorded | tee "$state/deployed"
     exit 0
 fi
-failed='' result=''
-read -r failed result <"$state/failed" 2>/dev/null || true
 if [ "$target" = "$failed" ]; then
-    echo "skipped: $target failed before ($result); waiting for the deploy branch to move"
-    [ "$result" = rolled-back ] && exit 0
-    exit 1
+    skip "$target failed before; waiting for the deploy branch to move"
 fi
 git_ merge-base --is-ancestor HEAD "$target" ||
     skip "the checkout has commits the deploy branch does not"
@@ -80,7 +86,7 @@ result=rollback-failed
 if on_main && git_ reset --quiet --keep "$previous" && sync_venv && restart && healthy; then
     result=rolled-back
 fi
-echo "$target $result" >"$state/failed"
+echo "$target $result $previous" >"$state/failed"
 rm "$state/deploying"
 line "$previous" "$result" "$target"
 exit 1

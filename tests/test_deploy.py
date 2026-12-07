@@ -22,7 +22,7 @@ HERMETIC = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 # $T/bad holds "<kind> <commit pattern>": the stubs fail that way at a matching HEAD.
 PRELUDE = """#!/bin/sh
-read -r kind bad <"$T/bad" 2>/dev/null
+[ ! -e "$T/bad" ] || read -r kind bad <"$T/bad"
 head=$("$REAL_GIT" -C "$CO" rev-parse HEAD)
 case $head in $bad) failing=$kind ;; *) failing= ;; esac
 """
@@ -34,7 +34,8 @@ STUBS = {
     "timeout": 'shift; exec "$REAL_TIMEOUT" 2 "$@"',
     "getent": 'echo "owner:x:1000:1000::$T/home:/bin/sh"',
     "systemctl": 'echo "$*" >>"$T/systemctl.log"\n'
-    'case "$1" in show) cat "$T/pid" ;; is-active) cat "$T/active" ;; esac',
+    'case "$1" in show) cat "$T/pid" ;;\n'
+    '  is-active) s=$(cat "$T/active"); echo "$s"; [ "$s" = active ] ;; esac',
     "sleep": '[ "$failing" != crash ] || echo $(( $(cat "$T/pid") + 1 )) >"$T/pid"\n'
     '[ ! -e "$T/during" ] || . "$T/during"',
     "curl": 'if [ "$failing" = web-only ]; then r=false; else r=true; fi\n'
@@ -45,7 +46,6 @@ LINE = (
     r"repo=catdetector commit={commit} dirty=no host=\S+ "
     r"time=\d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\dZ result={result}{failed}"
 )
-INSTALLED = "/usr/local/bin/catdetector-deploy"
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -74,7 +74,9 @@ class Pi:
         git(self.upstream, "branch", "-f", "deploy", sha)
         return sha
 
-    def run(self, url: str | None = None) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, url: str | None = None, status_url: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         env = {
             **os.environ,
             **HERMETIC,
@@ -85,6 +87,8 @@ class Pi:
             "REAL_TIMEOUT": TIMEOUT,
             "CATDETECTOR_ROOT": str(self.tmp / "root"),
         }
+        if status_url:
+            env["CATDETECTOR_STATUS_URL"] = status_url
         return subprocess.run(  # noqa: S603 -- fixed argv
             [BASH, str(SCRIPT), str(self.checkout), url or str(self.upstream)],
             capture_output=True,
@@ -145,13 +149,16 @@ def test_a_moved_branch_deploys_once_and_says_what_runs(pi: Pi) -> None:
     result = pi.run()
 
     assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
     assert pi.head() == sha
     deployed = LINE.format(commit=sha, result="deployed", failed="")
     assert re.fullmatch(deployed + "\n", pi.state("deployed"))
     assert pi.state("deployed") in result.stdout
     assert pi.restarts() == 1
 
-    assert pi.run().returncode == 0
+    again = pi.run()
+    assert again.returncode == 0
+    assert again.stdout == ""
     assert pi.restarts() == 1
 
 
@@ -190,13 +197,14 @@ def test_a_failed_deploy_rolls_back_until_the_branch_moves(pi: Pi, kind: str) ->
     failed = LINE.format(commit=good, result="rolled-back", failed=f" failed={bad}")
     assert re.search(failed, result.stdout), result.stdout
     assert pi.state("deployed") == good_line
-    assert pi.state("failed").split() == [bad, "rolled-back"]
+    assert pi.state("failed").split() == [bad, "rolled-back", good]
     assert not (pi.tmp / "root/var/lib/catdetector/deploying").exists()
 
     restarts = pi.restarts()
     again = pi.run()
     assert again.returncode == 0
-    assert f"{bad} failed before (rolled-back)" in again.stdout
+    waiting = f"{bad} failed before; waiting for the deploy branch to move"
+    assert again.stdout == f"skipped: {waiting}\n"
     assert pi.restarts() == restarts
 
     fixed = pi.move_deploy("fixed")
@@ -217,9 +225,14 @@ def test_a_rollback_that_fails_says_so_on_every_run(pi: Pi) -> None:
     assert re.search(failed, result.stdout), result.stdout
     assert pi.state("deployed") == good_line
 
+    (pi.tmp / "bad").unlink()
+    pi.move_deploy("fixed")
+    restarts = pi.restarts()
     again = pi.run()
     assert again.returncode == 1
-    assert f"{bad} failed before (rollback-failed)" in again.stdout
+    assert again.stdout.startswith(f"stopped: the rollback from {bad} failed. ")
+    assert f"Put main back on {good}," in again.stdout
+    assert pi.restarts() == restarts
 
 
 def test_a_deploy_cut_off_midway_rolls_back_to_the_commit_before_it(pi: Pi) -> None:
@@ -233,12 +246,26 @@ def test_a_deploy_cut_off_midway_rolls_back_to_the_commit_before_it(pi: Pi) -> N
 
     assert result.returncode == 1
     assert pi.head() == good
-    assert pi.state("failed").split() == [bad, "rolled-back"]
+    assert pi.state("failed").split() == [bad, "rolled-back", good]
+
+
+def test_a_branch_moved_back_after_a_deploy_cut_off_is_skipped(pi: Pi) -> None:
+    good = pi.move_deploy("good")
+    pi.run()
+    pi.move_deploy("bad")
+    (pi.tmp / "root/var/lib/catdetector/deploying").write_text(good + "\n")
+    git(pi.checkout, "pull", "-q", "--ff-only", str(pi.upstream), "deploy")
+    git(pi.upstream, "branch", "-f", "deploy", good)
+    result = pi.run()
+
+    ahead = "the checkout has commits the deploy branch does not"
+    assert result.stdout == f"skipped: {ahead}\n"
 
 
 def test_a_rollback_leaves_a_branch_checked_out_during_it_alone(pi: Pi) -> None:
     good = pi.move_deploy("good")
     pi.run()
+    good_line = pi.state("deployed")
     git(pi.checkout, "branch", "trial", good)
     bad = pi.move_deploy("bad")
     pi.fail("crash", bad)
@@ -248,7 +275,12 @@ def test_a_rollback_leaves_a_branch_checked_out_during_it_alone(pi: Pi) -> None:
     assert result.returncode == 1
     assert git(pi.checkout, "rev-parse", "trial") == good
     assert git(pi.checkout, "rev-parse", "main") == bad
-    assert pi.state("failed").split() == [bad, "rollback-failed"]
+    assert pi.state("failed").split() == [bad, "rollback-failed", good]
+
+    (pi.tmp / "during").unlink()
+    git(pi.checkout, "checkout", "-q", "main")
+    assert pi.run().returncode == 1
+    assert pi.state("deployed") == good_line
 
 
 def test_a_fetch_that_hangs_ends_the_run(pi: Pi) -> None:
@@ -260,6 +292,28 @@ def test_a_fetch_that_hangs_ends_the_run(pi: Pi) -> None:
 
     assert result.returncode != 0
     assert pi.restarts() == 0
+
+
+def test_a_status_page_that_hangs_fails_the_deploy(pi: Pi) -> None:
+    good = pi.head()
+    pi.move_deploy("second")
+    (pi.tmp / "bin" / "curl").unlink()
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        result = pi.run(status_url=f"http://127.0.0.1:{server.getsockname()[1]}/")
+
+    assert result.returncode == 1
+    assert pi.head() == good
+
+
+@pytest.mark.parametrize("state", ["failed", "activating"])
+def test_a_service_that_is_down_but_not_stopped_is_deployed(pi: Pi, state: str) -> None:
+    (pi.tmp / "active").write_text(state + "\n")
+    sha = pi.move_deploy("second")
+
+    assert pi.run().returncode == 0
+    assert pi.head() == sha
 
 
 def in_checkout(*args: str) -> Callable[[Pi], object]:
@@ -332,11 +386,100 @@ def test_a_pi_in_use_is_left_alone(
     assert pi.head() == sha
 
 
-def test_the_timer_runs_the_copy_the_installer_writes() -> None:
-    unit = (ROOT / "deploy" / "catdetector-deploy.service.in").read_text()
-    installer = (ROOT / "deploy" / "install-service.sh").read_text()
+REPO = "https://example.invalid/catdetector"
+TIMER = "/etc/systemd/system/catdetector-deploy.timer"
+UNIT = "/etc/systemd/system/catdetector-deploy.service"
+COPY = "/usr/local/bin/catdetector-deploy"
+INSTALLER_STUBS = {
+    "id": "echo 0",
+    "systemd-escape": "echo mnt-nas.mount",
+    "pgrep": "exit 1",
+    "systemctl": 'echo "$*" >>"$T/systemctl.log"\n'
+    '[ "$1" != restart ] || [ ! -e "$T/no-restart" ] || '
+    '{ rm "$T/no-restart"; exit 1; }',
+}
 
-    runs = re.search(r"^ExecStart=(\S+) ", unit, re.MULTILINE)
-    assert runs is not None
-    assert runs[1] == INSTALLED
-    assert f"install -m 0755 deploy.sh {INSTALLED}\n" in installer
+
+@dataclass
+class Installer:
+    tmp: Path
+
+    def run(self, deploy_repo: str = "") -> subprocess.CompletedProcess[str]:
+        setting = f"DEPLOY_REPO={deploy_repo}\n" if deploy_repo else ""
+        (self.tmp / "co" / ".env").write_text("NETWORK_SHARE_DIR=/mnt/nas\n" + setting)
+        return subprocess.run(  # noqa: S603 -- fixed argv
+            [BASH, str(self.tmp / "co" / "deploy" / "install-service.sh")],
+            capture_output=True,
+            text=True,
+            env={
+                **os.environ,
+                "PATH": f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                "T": str(self.tmp),
+                "CATDETECTOR_ROOT": str(self.tmp / "root"),
+            },
+            check=False,
+            timeout=30,
+        )
+
+    def path(self, installed: str) -> Path:
+        return self.tmp / "root" / installed.lstrip("/")
+
+    def calls(self, text: str) -> int:
+        log = self.tmp / "systemctl.log"
+        return log.read_text().count(text) if log.exists() else 0
+
+
+@pytest.fixture
+def installer(tmp_path: Path) -> Installer:
+    shutil.copytree(ROOT / "deploy", tmp_path / "co" / "deploy")
+    for name, body in INSTALLER_STUBS.items():
+        path = tmp_path / "bin" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+    (tmp_path / "root/etc/systemd/system").mkdir(parents=True)
+    (tmp_path / "root/usr/local/bin").mkdir(parents=True)
+    return Installer(tmp_path)
+
+
+def test_an_install_without_deploy_repo_has_no_timer(installer: Installer) -> None:
+    result = installer.run()
+
+    assert result.returncode == 0, result.stderr
+    assert not any(installer.path(p).exists() for p in (TIMER, UNIT, COPY))
+    assert installer.calls("catdetector-deploy") == 0
+
+
+def test_an_install_with_deploy_repo_enables_its_timer(installer: Installer) -> None:
+    assert installer.run(REPO).returncode == 0
+    timer = installer.tmp / "co" / "deploy" / "catdetector-deploy.timer"
+    timer.write_text(timer.read_text() + "# changed\n")
+    result = installer.run(REPO)
+
+    assert result.returncode == 0, result.stderr
+    assert "repo=" not in result.stdout
+    assert installer.calls("enable --now catdetector-deploy.timer") == 1
+    assert installer.path(TIMER).read_text() == timer.read_text()
+    copy = installer.path(COPY)
+    assert copy.read_bytes() == (ROOT / "deploy" / "deploy.sh").read_bytes()
+    assert copy.stat().st_mode & 0o777 == 0o755
+    execstart = f"ExecStart={COPY} {installer.tmp / 'co'} {REPO}\n"
+    assert execstart in installer.path(UNIT).read_text()
+
+
+def test_an_install_cut_off_at_the_restart_enables_the_timer_on_a_rerun(
+    installer: Installer,
+) -> None:
+    (installer.tmp / "no-restart").touch()
+    assert installer.run(REPO).returncode != 0
+    assert installer.run(REPO).returncode == 0
+    assert installer.calls("enable --now catdetector-deploy.timer") == 1
+
+
+def test_an_install_without_deploy_repo_removes_the_timer(installer: Installer) -> None:
+    installer.run(REPO)
+    result = installer.run()
+
+    assert result.returncode == 0, result.stderr
+    assert installer.calls("disable --now catdetector-deploy.timer") == 1
+    assert not any(installer.path(p).exists() for p in (TIMER, UNIT, COPY))

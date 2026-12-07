@@ -3,7 +3,9 @@
 # The unit is built from catdetector.service.in for this checkout: its owner runs
 # the service, and the share named by NETWORK_SHARE_DIR in .env (default
 # /mnt/nas) becomes the mount unit it waits for. When .env sets DEPLOY_REPO, it
-# also installs the timer that deploys that repository's deploy branch (deploy.sh).
+# also installs the timer that deploys that repository's deploy branch (deploy.sh);
+# when it does not, it removes that timer. CATDETECTOR_ROOT puts the units and
+# the copy under another root; the tests use it.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -28,23 +30,30 @@ if ! systemctl is-active --quiet catdetector.service; then
     done
 fi
 
+units=${CATDETECTOR_ROOT:-}/etc/systemd/system
+copy=${CATDETECTOR_ROOT:-}/usr/local/bin/catdetector-deploy
+timer=$units/catdetector-deploy.timer
+
 sed -e "s|@USER@|$user|g" -e "s|@CHECKOUT@|$checkout|g" -e "s|@SHARE_MOUNT@|$share_mount|g" \
-    catdetector.service.in > /etc/systemd/system/catdetector.service
-chmod 0644 /etc/systemd/system/catdetector.service
-first_deploy_install=false
+    catdetector.service.in > "$units/catdetector.service"
+chmod 0644 "$units/catdetector.service"
 if [ -n "$deploy_repo" ]; then
-    install -m 0755 deploy.sh /usr/local/bin/catdetector-deploy
+    install -m 0755 deploy.sh "$copy"
     sed -e "s|@CHECKOUT@|$checkout|g" -e "s|@REPO@|$deploy_repo|g" catdetector-deploy.service.in \
-        > /etc/systemd/system/catdetector-deploy.service
-    chmod 0644 /etc/systemd/system/catdetector-deploy.service
-    [ -e /etc/systemd/system/catdetector-deploy.timer ] || first_deploy_install=true
-    install -m 0644 catdetector-deploy.timer /etc/systemd/system/catdetector-deploy.timer
+        > "$units/catdetector-deploy.service"
+    chmod 0644 "$units/catdetector-deploy.service"
+    [ ! -e "$timer" ] || install -m 0644 catdetector-deploy.timer "$timer"
+elif [ -e "$timer" ]; then
+    systemctl disable --now catdetector-deploy.timer
+    rm -f "$timer" "$units/catdetector-deploy.service" "$copy"
 fi
 systemctl daemon-reload
 systemctl enable catdetector.service
 systemctl restart catdetector.service
 # Enabled on the first install only; a re-run leaves the timer as it is.
-if $first_deploy_install; then
+if [ -n "$deploy_repo" ] && [ ! -e "$timer" ]; then
+    install -m 0644 catdetector-deploy.timer "$timer"
+    systemctl daemon-reload
     systemctl enable --now catdetector-deploy.timer
 fi
 
