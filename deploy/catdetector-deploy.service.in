@@ -1,10 +1,8 @@
-# Template: install-service.sh fills in the checkout path, then installs the result.
+# Template: install-service.sh fills in the checkout path and DEPLOY_REPO, then
+# installs the result.
 [Unit]
 Description=Cat detector: deploy the commit the deploy branch names
-Wants=network-online.target
-After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/catdetector-deploy @CHECKOUT@
-SyslogIdentifier=catdetector-deploy
+ExecStart=/usr/local/bin/catdetector-deploy @CHECKOUT@ @REPO@
