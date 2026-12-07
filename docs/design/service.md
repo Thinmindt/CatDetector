@@ -15,6 +15,8 @@ are in the [glossary](../DESIGN.md#glossary).
     Ctrl-C](#sigterm-takes-the-same-path-as-ctrl-c)
   - [It runs as a systemd service (`deploy/catdetector.service.in`,
     2026-09-14)](#it-runs-as-a-systemd-service-deploycatdetectorservicein-2026-09-14)
+  - [A timer deploys what the `deploy` branch names
+    (2026-12-06)](#a-timer-deploys-what-the-deploy-branch-names-2026-12-06)
   - [After an unclean stop the camera stays busy ~10-15
     s](#after-an-unclean-stop-the-camera-stays-busy-10-15-s)
   - [A capture stall ends the process (roadmap
@@ -91,6 +93,56 @@ metrics file, and a run's settings in the tracked unit would be one machine's
 experiment published as the default. The tracked file is a template:
 `install-service.sh` fills in the user, the checkout path and the share's mount
 unit, so the unit is not tied to one account or directory.
+
+### A timer deploys what the `deploy` branch names (2026-12-06)
+
+Deploying by hand over ssh once left the Pi running weeks-old code, and nothing
+recorded which commit ran. So `install-service.sh` also installs
+`catdetector-deploy.timer`, which runs `deploy.sh` as root 5 minutes after boot
+and every 10 minutes after that. It fetches the public repository's `deploy`
+branch anonymously over https, whatever the checkout's own remote is, so the Pi
+holds no key. The Pi's one new connection is outbound and read-only; a push from
+CI would need an open port or a runner's token on the Pi, and nothing outside
+the LAN reaches it.
+
+- **It deploys only a new commit.** It compares the branch with the commit in
+  `/var/lib/catdetector/deployed`, so a run that finds nothing new restarts
+  nothing: a restart costs about two seconds of recording plus the ring's
+  pre-roll.
+- **It leaves a checkout under trial alone.** On a branch other than `main`,
+  with uncommitted changes to tracked files, or with commits the `deploy` branch
+  lacks, it logs which and does nothing, since the service runs whatever the
+  checkout holds.
+- **Git and uv run as the checkout's owner**, through `runuser`: root in the
+  owner's checkout trips git's ownership check and leaves root-owned objects in
+  `.git` that break the owner's next pull. `runuser` keeps root's PATH, so uv
+  is called by its path in the owner's `~/.local/bin`, where the README puts it.
+- **`main` moves by `merge --ff-only`**, never `reset --hard`, then `uv sync
+  --locked` and a restart.
+- **Health is a 90 s window**: the service's MainPID is the same at both ends,
+  and `/api/status` reports `"recorder": true`. `active` alone is weak: with
+  `Restart=on-failure` a crash-looping service reads active between crashes, and
+  the web server answers before monitoring starts. The window covers the forced
+  stall exit, 60 s plus the restart. The recorder flag catches a start where the
+  recorder failed to build and only the live feed runs. A camera that delivers
+  no frames passes; the capture heartbeat is what reports that.
+- **A failed deploy rolls back**: `main` returns to the previous commit by
+  `reset --keep`, `uv sync --locked` runs again (the failed sync may have left
+  the venv half changed), and the service restarts and is checked again. The
+  journal line names both commits, and the failed commit goes in
+  `/var/lib/catdetector/failed` and is skipped until the branch moves, so a bad
+  commit costs two restarts once rather than every 10 minutes. The `deployed`
+  file keeps the last good line. Two stops of up to 60 s and two windows put the
+  worst case at about 5 minutes.
+- **The timer runs an installed copy**, `/usr/local/bin/catdetector-deploy`,
+  because the merge rewrites `deploy.sh` while it runs. A healthy deploy
+  refreshes the copy.
+
+The deploy line holds the repository, the commit, a dirty flag (always `no`,
+since a dirty checkout is skipped), the host, the UTC time and the result, and
+goes to the journal too. Whoever can move `deploy` runs code as root on the Pi
+within 10 minutes; while the branch is moved by hand, that is whoever can push
+to the repository.
 
 ### After an unclean stop the camera stays busy ~10-15 s
 

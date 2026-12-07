@@ -150,6 +150,33 @@ when the Pi goes quiet.
    sudo systemctl edit catdetector      # add Environment= lines under [Service]
    ```
 
+7. **How a commit reaches the Pi.** The script also installs a timer that
+   checks this project's public repository every 10 minutes. When its `deploy`
+   branch names a commit the Pi does not run, the Pi pulls it, syncs the venv,
+   restarts the detector and checks that it stays up. The maintainer moves the
+   branch to ship what is on `main`:
+
+   ```
+   git push origin main:deploy
+   ```
+
+   To see which commit runs, and what the last checks did:
+
+   ```
+   cat /var/lib/catdetector/deployed    # repo, commit, dirty flag, host, UTC time, result
+   journalctl -u catdetector-deploy
+   ```
+
+   A deploy that fails rolls back to the commit before it and says so in the
+   journal. The failed commit is not tried again until the branch moves. The
+   timer leaves the checkout alone while it is on another branch, has
+   uncommitted changes or has commits of its own, so a branch can still be tried
+   by hand. To stop following the branch:
+
+   ```
+   sudo systemctl disable --now catdetector-deploy.timer
+   ```
+
 ## Labeling visits
 
 The **Review** tab shows one visit at a time as a grid of stills, enough to tell
