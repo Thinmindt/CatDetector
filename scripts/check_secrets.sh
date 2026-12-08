@@ -82,7 +82,7 @@ git ls-files -z --cached --others --exclude-standard |
     tar --null --no-recursion -T - -cf - | tar -C "$tree" -xf -
 if ! (cd "$tree" && "$gitleaks" dir "${flags[@]}" .) ||
     ! "$gitleaks" git "${flags[@]}" --log-opts="HEAD --not --remotes" .; then
-    echo "secrets: gitleaks found a secret above, or could not run" >&2
+    echo "secrets: gitleaks found a secret above, or could not run; only the owner adds entries to .gitleaksignore" >&2
     exit 1
 fi
 echo "secrets: none in tracked files or unpushed commits"
