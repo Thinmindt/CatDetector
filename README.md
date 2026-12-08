@@ -319,6 +319,9 @@ was tuned on may never reach it.
    - `not_cat` events that held something visit-sized: a cat after all?
    - a visit the metrics show no blob for: is its label right?
 
+   A label answers any of them, and joining the event with the next one
+   answers the first.
+
 4. **Apply the result.** Once every condition holds, it replays a range of
    thresholds over the CSV. For each it shows the visits it would miss, how many
    clips an hour it would start with no cat in them, and how much of each visit

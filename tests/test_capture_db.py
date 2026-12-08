@@ -597,6 +597,27 @@ def test_a_staged_event_stays_staged_across_a_regroup(db: Any, tmp_path: Path) -
     assert staged.staged.reason == "judged from eight seconds"
 
 
+def test_a_join_answers_the_split_question(db: Any, tmp_path: Path) -> None:
+    """Regression: a join kept the staging, so the question stayed open."""
+    directory = tmp_path / "captures"
+    visit(directory, 0)
+    visit(directory, 500)
+    db.ingest(directory)
+    first, second = walk_queue(db)
+    db.set_label(first.id, "cat")
+    db.set_label(second.id, "cat")
+    db.ask(
+        [(first.id, "split", "one visit? join with next"), (second.id, "weakest", "")],
+        "calibration",
+    )
+
+    merged = db.join(first.id)
+
+    assert db.staged_by("calibration") == 0
+    assert merged.staged is None
+    assert db.next_to_review() is None
+
+
 def test_staging_by_label_and_time_takes_only_what_matches(
     db: Any, tmp_path: Path
 ) -> None:
