@@ -13,7 +13,9 @@
 #
 # A reviewed false positive goes in .gitleaksignore at the repository root, one fingerprint per
 # line as gitleaks prints it. A finding in the files reads <file>:<rule>:<line> and one in a
-# commit <commit>:<file>:<rule>:<line>, so the same secret may need one line of each.
+# commit <commit>:<file>:<rule>:<line>, so the same secret may need one line of each, and a file
+# finding's entry moves with its line. That file is the only way to skip a finding: inline
+# gitleaks:allow comments are not honored, and a .gitleaks.toml in the repository is refused.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,13 +42,16 @@ case "$(uname -sm)" in
 esac
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/conventions/gitleaks-$version
 gitleaks=$cache/$bin
+trap 'rm -rf "${staging:-}" "${tree:-}"' EXIT
 
+# Downloaded and unpacked aside, then renamed into place, so no run sees a part-written binary.
 if [ ! -x "$gitleaks" ]; then
     url=https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_$asset
-    archive=$cache/$asset
     mkdir -p "$cache"
+    staging=$(mktemp -d "$cache/.download.XXXXXX")
+    archive=$staging/$asset
     echo "secrets: downloading gitleaks $version from $url"
-    if ! curl -fsSL -o "$archive" "$url"; then
+    if ! curl -fsSL --connect-timeout 20 --max-time 120 -o "$archive" "$url"; then
         echo "secrets: could not download gitleaks from $url" >&2
         exit 1
     fi
@@ -55,15 +60,23 @@ if [ ! -x "$gitleaks" ]; then
         exit 1
     fi
     case $asset in
-        *.zip) unzip -q -o "$archive" "$bin" -d "$cache" ;;
-        *) tar -xzf "$archive" -C "$cache" "$bin" ;;
+        *.zip) unzip -q -o "$archive" "$bin" -d "$staging" ;;
+        *) tar -xzf "$archive" -C "$staging" "$bin" ;;
     esac
+    mv "$staging/$bin" "$gitleaks"
 fi
 
-flags=(--no-banner --no-color --redact --verbose --log-level warn)
+if [ -e .gitleaks.toml ]; then
+    echo "secrets: .gitleaks.toml is refused; reviewed findings go in .gitleaksignore" >&2
+    exit 1
+fi
+flags=(--no-banner --no-color --redact --verbose --log-level warn --ignore-gitleaks-allow)
 tree=$(mktemp -d)
-trap 'rm -rf "$tree"' EXIT
-git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf - | tar -C "$tree" -xf -
+# Only the paths git lists that are still there, and never the contents of a listed directory (an
+# untracked nested repository or a submodule shows up as one).
+git ls-files -z --cached --others --exclude-standard |
+    while IFS= read -r -d '' path; do [ ! -e "$path" ] || printf '%s\0' "$path"; done |
+    tar --null --no-recursion -T - -cf - | tar -C "$tree" -xf -
 if ! (cd "$tree" && "$gitleaks" dir "${flags[@]}" .) ||
     ! "$gitleaks" git "${flags[@]}" --log-opts="HEAD --not --remotes" .; then
     echo "secrets: gitleaks found a secret above, or could not run" >&2
