@@ -11,11 +11,13 @@
 # from GitHub into ${XDG_CACHE_HOME:-~/.cache}/conventions/ and checks the hash, so a first run
 # offline fails. A platform not listed fails too.
 #
-# A reviewed false positive goes in .gitleaksignore at the repository root, one fingerprint per
-# line as gitleaks prints it. A finding in the files reads <file>:<rule>:<line> and one in a
-# commit <commit>:<file>:<rule>:<line>, so the same secret may need one line of each, and a file
-# finding's entry moves with its line. That file is the only way to skip a finding: inline
-# gitleaks:allow comments are not honored, and a .gitleaks.toml in the repository is refused.
+# A false positive the owner has reviewed goes in .gitleaksignore at the repository root, one
+# fingerprint per line as gitleaks prints it. An entry is the owner's decision: an agent proposes
+# one and never adds it. A finding in the files reads <file>:<rule>:<line> and one in a commit
+# <commit>:<file>:<rule>:<line>, so the same secret may need one line of each. When a file
+# finding's line moves, its fingerprint changes and the new entry is proposed like any other.
+# That file is the only way to skip a finding: inline gitleaks:allow comments are not honored,
+# and a .gitleaks.toml in the repository is refused.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -42,7 +44,8 @@ case "$(uname -sm)" in
 esac
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/conventions/gitleaks-$version
 gitleaks=$cache/$bin
-trap 'rm -rf "${staging:-}" "${tree:-}"' EXIT
+staging='' tree=''
+trap 'rm -rf "$staging" "$tree"' EXIT
 
 # Downloaded and unpacked aside, then renamed into place, so no run sees a part-written binary.
 if [ ! -x "$gitleaks" ]; then
@@ -67,7 +70,7 @@ if [ ! -x "$gitleaks" ]; then
 fi
 
 if [ -e .gitleaks.toml ]; then
-    echo "secrets: .gitleaks.toml is refused; reviewed findings go in .gitleaksignore" >&2
+    echo "secrets: .gitleaks.toml is refused; the owner adds reviewed findings to .gitleaksignore" >&2
     exit 1
 fi
 flags=(--no-banner --no-color --redact --verbose --log-level warn --ignore-gitleaks-allow)
