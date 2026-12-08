@@ -101,8 +101,8 @@ model's low-confidence prediction.
 ### A staging row is written against the event's first clip (2026-09-27)
 
 A staging row is written against the event's first clip (2026-09-27) and read
-back across all of its clips. If a merge brings two staged clips together, the
-event shows the earlier staging, and a label clears both.
+back across all of its clips. If grouping brings two staged clips together, the
+event shows the earlier staging, and a label or a reviewer's join clears both.
 
 ### A peek is a mark beside the label, not a label (2026-10-03, ROADMAP B.3)
 
