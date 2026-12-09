@@ -444,6 +444,20 @@ def test_a_peek_needs_true_or_false_and_an_event(
     )
 
 
+def test_a_join_answers_the_question_its_event_was_staged_with(
+    db: Any, grouped_client: Any
+) -> None:
+    first, second = walk(grouped_client, "")
+    for event_id in (first, second):
+        grouped_client.post(f"/api/review/{event_id}/label", json={"value": "cat"})
+    db.ask([(first, "split", "one visit? join with next")], "calibration")
+
+    joined = grouped_client.post(f"/api/review/{first}/join")
+
+    assert joined.get_json()["event"]["staged"] is None
+    assert walk(grouped_client, "") == []
+
+
 def test_a_cat_may_not_be_called_staged(db: Any, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="CAT_NAMES"):
         Review(db, ClipFrames(tmp_path / "cache"), tmp_path / "captures", ("staged",))
@@ -486,6 +500,8 @@ def test_a_join_onto_a_clip_with_no_start_time_is_refused(
     db.ingest(directory)
     client = client_for(db, tmp_path)
     dated = client.get("/api/review/next").get_json()["event"]["id"]
+    client.post(f"/api/review/{dated}/label", json={"value": "cat"})
+    stage(client, dated, reason="one visit? join with next")
 
     refused = client.post(f"/api/review/{dated}/join")
 
@@ -493,6 +509,9 @@ def test_a_join_onto_a_clip_with_no_start_time_is_refused(
     assert "no start time" in refused.get_json()["error"]
     assert db.counts()["total"] == 2
     assert all(clip.boundary is None for clip in db.get(dated).clips)
+    assert dated in walk(client, "")
+    shown = client.get(f"/api/review/event/{dated}").get_json()["event"]
+    assert shown["staged"]["reason"] == "one visit? join with next"
 
 
 class CountingAhead:

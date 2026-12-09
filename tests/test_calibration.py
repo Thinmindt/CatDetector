@@ -643,6 +643,9 @@ def test_calibrate_reports_and_stages_each_doubt_once(
 ) -> None:
     directory = tmp_path / "captures"
     specs = visit_specs()
+    split = specs[30]  # the same cat again 20 s later, in the next box
+    again = split.started_at + seconds(VISIT_SECONDS + 20)
+    specs.insert(31, replace(split, started_at=again, box=(split.box + 1) % 3))
     for spec in specs:
         place = (BOX_X[spec.box], 240)
         make_clip_with_facts(directory, spec.started_at, VISIT_SECONDS, place=place)
@@ -658,17 +661,19 @@ def test_calibrate_reports_and_stages_each_doubt_once(
     assert main.run_command(args) == 0
     first = capsys.readouterr().out
     for row in db.timeline_rows():
-        if row.staged:
+        if row.staged and row.id != rows[30].id:
             db.set_label(row.id, row.label or "")  # the reviewer confirms each
+    db.join(rows[30].id)  # and joins the split visit
     assert main.run_command(args) == 0
     second = capsys.readouterr().out
 
     assert first.startswith(
         "Settings from this shell (systemctl: no systemd here): MOTION_THRESHOLD=150,"
     )
-    assert "Staged 3 event(s)" in first  # the three weakest
-    assert "Provisional: 3 question(s)" in first
+    assert "Staged 4 event(s)" in first  # the three weakest and the split visit
+    assert "Provisional: 4 question(s)" in first
     assert "Staged 0 event(s)" in second
+    assert "Provisional:" not in second
     assert "Environment=MOTION_THRESHOLD=500" in second
 
 

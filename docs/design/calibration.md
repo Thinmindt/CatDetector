@@ -148,7 +148,8 @@ long as nine visits in ten do. The last rule comes from the visits rather than a
 fixed size because people and lighting changes produce visit-sized blobs too: a
 fixed 0.5 s staged 72 events of one run, the visit-derived span 17. An `asked`
 row, on the event's first clip and keyed by the question, stops a rerun asking
-again once the reviewer has answered; an event already staged is left alone and
+again once the reviewer has answered, with a label or, for the same cat seconds
+apart, by joining the two; an event already staged is left alone and
 asked another time. While any calibration question is unanswered the settings
 are printed as provisional, without the drop-in lines, since the answers decide
 which visit is the weakest.

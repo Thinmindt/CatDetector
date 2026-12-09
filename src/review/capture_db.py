@@ -381,8 +381,9 @@ class CaptureDB:
 
     @serialized
     def join(self, event_id: int) -> Event | None:
-        """Merge this event with the next one in time. Returns the merged event,
-        or None if there is no later event.
+        """Merge this event with the next one in time and unstage the result,
+        as a label does. Returns the merged event, or None if there is no later
+        event.
 
         Raises JoinRefusedError if either side has a clip with no start time.
         """
@@ -394,7 +395,9 @@ class CaptureDB:
         if this is None or following is None:
             return None
         with self._conn:
-            return self._merge(this, following)
+            joined = self._merge(this, following)
+            self._unstage(joined.id)
+        return self.get(joined.id)
 
     def _merge(self, this: Event, following: Event) -> Event:
         """Make each clip continue the one before it in time, then place them.
