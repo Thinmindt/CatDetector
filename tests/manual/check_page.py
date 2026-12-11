@@ -2,7 +2,8 @@
 
 Run by hand -- `uv run python tests/manual/check_page.py [--filter multi]
 [--event 42] [--path '/timeline?hours=22-6'] [--fail /api/timeline]`. --fail
-answers the first request for that path with a 500, to see the page say so.
+answers the first request for that path with a 500, to see the page say so;
+only the first screenshot, page-phone.png, shows it.
 It serves the app from a copy
 of the review database on a spare port, shoots it with headless chromium, and
 writes test_images/page-<size>.png. It does not touch the camera or the live

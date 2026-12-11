@@ -4,19 +4,27 @@
 // {review, labels, cats, thumbWidth}, written into the page by the template.
 export const CONFIG = JSON.parse(document.getElementById('config').textContent);
 
-// The answer's JSON; a non-2xx answer, JSON or not, comes back as {error}.
-async function answer(response) {
+// The answer's JSON. A non-2xx answer, JSON or not, comes back as {error, status},
+// and a server that cannot be reached as {error}.
+async function request(url, options) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (failure) {
+    return {error: `the server could not be reached (${failure.message})`};
+  }
   if (response.ok) return response.json();
   const body = await response.json().catch(() => ({}));
-  return {error: body.error || `the server answered ${response.status} ${response.statusText}`};
+  return {error: body.error || `the server answered ${response.status} ${response.statusText}`,
+          status: response.status};
 }
 
-export async function get(url) { return answer(await fetch(url)); }
+export function get(url) { return request(url); }
 
-export async function post(url, body) {
-  return answer(await fetch(url, {method: 'POST',
+export function post(url, body) {
+  return request(url, {method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(body || {})}));
+    body: JSON.stringify(body || {})});
 }
 
 const ENTITIES = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};

@@ -72,6 +72,8 @@ function clipBlock(c, prev) {
 function show(data) {
   if (data.error) {
     snack(data.error);
+    // With no event on screen the snack's few seconds are all the page shows.
+    if (!current) document.getElementById('meta').textContent = `${data.error}; reload to try again`;
     return;
   }
   current = data.event;
@@ -237,12 +239,12 @@ export async function showReview() {
   cancelStrips();
   const data = await get(`/api/review/event/${id}`);
   if (eventFromPath() !== id) return;  // the address moved on while this loaded
-  if (data.event) {
-    show(data);
-  } else {
+  if (data.status === 404) {
     snack(`#${id} no longer exists`);
     history.replaceState(null, '', reviewUrl(null));
     await load();
+  } else {
+    show(data);
   }
 }
 
