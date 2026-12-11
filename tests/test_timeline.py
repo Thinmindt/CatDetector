@@ -257,13 +257,24 @@ def test_the_api_lists_newest_first_with_the_columns(
 
 @pytest.mark.parametrize(
     "query",
-    ["label=dog", "from=yesterday", "hours=5", "hours=6-6", "hours=3-25", "hours=a-b"],
+    [
+        "label=dog",
+        "from=yesterday",
+        "hours=5",
+        "hours=6-6",
+        "hours=3-25",
+        "hours=a-b",
+        "labeled_before=2026-01-01T00:00:00-02:00",
+        "labeled_before=2026-01-01T00:00:00%2B02:00",
+    ],
 )
 def test_a_filter_the_api_cannot_read_is_a_400(
     timeline_client: tuple[Any, dict[str, int]], query: str
 ) -> None:
     client, _ = timeline_client
-    assert client.get(f"/api/timeline?{query}").status_code == 400
+    response = client.get(f"/api/timeline?{query}")
+    assert response.status_code == 400
+    assert response.get_json()["error"]
 
 
 def test_stage_what_is_shown_stages_exactly_those_ids(
