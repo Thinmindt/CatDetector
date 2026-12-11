@@ -27,6 +27,7 @@ from src.review.calibration import (
     VISITS_PER_CAT_NEEDED,
     VISITS_PREFERRED,
 )
+from src.review.capture_db import HOLD_WAIT_SECONDS
 from src.review.clip_frames import MAX_TILES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +82,14 @@ FIGURES = [
     ("docs/DESIGN.md", f"stride = ⌈n / {MAX_TILES}⌉"),
     ("docs/DESIGN.md", f"(fewer past {MAX_TILES})"),
     ("docs/DESIGN.md", f"up to {s(BUFFER_SECONDS)} from the ring buffer"),
+    (
+        "docs/DESIGN.md",
+        f"review open (up to {s(HOLD_WAIT_SECONDS)} on a regroup's lock)",
+    ),
+    ("docs/DESIGN.md", f"The review open waits up to {s(HOLD_WAIT_SECONDS)} on a"),
+    ("docs/DESIGN.md", f"review (waits ≤ {s(HOLD_WAIT_SECONDS)} on a regroup"),
+    ("docs/design/system.md", f"waits up to {s(HOLD_WAIT_SECONDS)} for a `--regroup`"),
+    ("docs/design/system.md", f"caught up to {s(HOLD_WAIT_SECONDS)} late"),
     (
         "docs/design/calibration.md",
         f"from {NIGHT_FROM_HOUR:02}:00 to {NIGHT_UNTIL_HOUR:02}:00",

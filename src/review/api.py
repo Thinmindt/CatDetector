@@ -129,14 +129,21 @@ def timeline_filter(labels: tuple[str, ...]) -> TimelineFilter:
         first_day=_parsed(request.args.get("from"), datetime.date.fromisoformat),
         last_day=_parsed(request.args.get("to"), datetime.date.fromisoformat),
         hours=_hour_range(request.args.get("hours")),
-        labeled_before=_parsed(
-            request.args.get("labeled_before"), datetime.datetime.fromisoformat
-        ),
+        labeled_before=_parsed(request.args.get("labeled_before"), _local_time),
     )
 
 
 def _parsed[T](text: str | None, parse: Callable[[str], T]) -> T | None:
     return None if not text else parse(text)
+
+
+def _local_time(text: str) -> datetime.datetime:
+    """An ISO time as the Pi's local time, which every stored time is. Raises
+    ValueError."""
+    moment = datetime.datetime.fromisoformat(text)
+    if moment.tzinfo:
+        raise ValueError("labeled_before is the Pi's local time, without a UTC offset")
+    return moment
 
 
 def _hour_range(text: str | None) -> tuple[int, int] | None:

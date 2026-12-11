@@ -109,7 +109,7 @@ there are in the decisions linked below it.
 
 | Thread | Runs | Takes | Must never |
 |---|---|---|---|
-| main | `main.py`'s setup, then `monitor()`: once a second, how old is the last frame; the shutdown | — | — |
+| main | `main.py`'s setup, then `monitor()`: frame distribution, then the review open (up to 60 s on a regroup's lock) and the Flask thread, then once a second, how old is the last frame; the shutdown | — | — |
 | capture (`CameraManager._distribute_frames`) | `capture_arrays` for both streams, then every consumer in turn: `MotionRecorder._process_frames` (detect, open or close a clip) and `WebStreamer._consume_frames` (copy the frame) | `_frame_lock` around the capture alone; `WebStreamer.frame_lock` for one assignment | wait on a disk, the network or another thread. A consumer that blocks it stops detection, and after 10 s the process restarts |
 | picamera2's output thread: the camera event loop on a Pi 5, `V4L2Encoder.thread_poll` on a Pi 4 | the H.264 encode of every `main` frame and every write of clip bytes, through `_ResilientCircularOutput` | `Picamera2.lock`, the encoder's lock, `CircularOutput._lock` | raise, which ends the loop and freezes capture; write anywhere but local disk |
 | drain, one per clip end (`MotionRecorder._finish_clip`) | `CircularOutput.stop()`: the ring written out, then the sidecar, then the rename | `CircularOutput._lock` for the whole drain, which the output thread waits on | write to the share |
@@ -131,7 +131,7 @@ network share, not another thread, not a lock held across I/O. Everything that
 can block, the share, ffmpeg, HTTP, the CSV, has a thread of its own, and the
 review side reads the share with no database lock held.
 
-The 7 decisions behind it, with their evidence:
+The 8 decisions behind it, with their evidence:
 [design/system.md](design/system.md#threads-and-locks).
 
 ## Capturing frames
@@ -232,15 +232,18 @@ The 12 decisions behind it, with their evidence, and an example of a sidecar:
 
 The detector runs as the `catdetector` systemd unit, built from
 `deploy/catdetector.service.in`. `main.py` builds the pieces in an order that
-lets each fail without taking the rest down, then `monitor()` blocks on the main
-thread watching the age of the last frame. There are three ways out, told apart
-by the exit code, which is what tells systemd whether to restart.
+lets each fail without taking the rest down, then `monitor()` starts frame
+distribution, opens the review half and serves the page, and blocks on the main
+thread watching the age of the last frame. The review open waits up to 60 s on a
+`--regroup`'s lock; frames are recorded meanwhile, and the stall check starts
+only once the open returns. There are three ways out, told apart by the exit
+code, which is what tells systemd whether to restart.
 
 ```mermaid
 flowchart TB
   systemd["systemd starts catdetector"] --> ntp["ExecStartPre: wait for NTP, at most 90 s"]
-  ntp --> start["main.py: camera · recover .part clips · encoder into the ring ·<br>ClipTransfer · review (startup ingest, strips ahead) · Flask"]
-  start --> mon["monitor(): frame distribution starts, then the heartbeat;<br>every second, how old is the last frame?"]
+  ntp --> start["main.py: camera · recover .part clips · encoder into the ring ·<br>ClipTransfer"]
+  start --> mon["monitor(): frame distribution starts, then the heartbeat;<br>review (waits ≤ 60 s on a regroup; startup ingest, strips ahead) · Flask;<br>every second, how old is the last frame?"]
   mon -- "SIGTERM (systemctl stop) or Ctrl-C" --> down["shut_down: stop distribution (join ≤ 5 s) →<br>recorder.cleanup (close the clip, drain ≤ 30 s, stop_encoder) →<br>transfer.stop → heartbeat.stop"]
   down --> exit0["exit 0: not restarted"]
   mon -- "no frame for 10 s" --> stall["SystemExit(1), SIGTERM ignored,<br>60 s timer armed"]

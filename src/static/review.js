@@ -70,6 +70,18 @@ function clipBlock(c, prev) {
 }
 
 function show(data) {
+  if (data.error) {
+    snack(data.error);
+    // With no event on screen the snack's few seconds are all the page shows, so
+    // the error also takes the line of whichever screen is up: the empty viewer
+    // on a first load, or the done screen, whose "nothing left" it can no longer claim.
+    if (!current) {
+      const line = `${data.error}; reload to try again`;
+      document.getElementById('meta').textContent = line;
+      document.getElementById('donetext').textContent = line;
+    }
+    return;
+  }
   current = data.event;
   document.getElementById('viewer').hidden = !current;
   document.getElementById('done').hidden = !!current;
@@ -233,12 +245,12 @@ export async function showReview() {
   cancelStrips();
   const data = await get(`/api/review/event/${id}`);
   if (eventFromPath() !== id) return;  // the address moved on while this loaded
-  if (data.event) {
-    show(data);
-  } else {
+  if (data.status === 404) {
     snack(`#${id} no longer exists`);
     history.replaceState(null, '', reviewUrl(null));
     await load();
+  } else {
+    show(data);
   }
 }
 
@@ -264,7 +276,11 @@ async function label(value) {
   setBusy(true);
   const id = current.id;
   try {
-    await post(`/api/review/${id}/label`, {value});
+    const result = await post(`/api/review/${id}/label`, {value});
+    if (result.error) {
+      snack(`#${id}: ${result.error}`);
+      return;
+    }
     undoable.push(id);
     snack(`#${id}: ${value.replace('_', ' ')}`);
     if (eventFromPath() === id) await load();  // else Back or Forward moved on
@@ -277,7 +293,11 @@ async function label(value) {
 async function startClean() {
   if (!current || busy) return;
   const poops = current.poops || {};
-  await post(`/api/review/${current.id}/label`, {value: 'clean'});
+  const result = await post(`/api/review/${current.id}/label`, {value: 'clean'});
+  if (result.error) {
+    snack(`#${current.id}: ${result.error}`);
+    return;
+  }
   showCleanForm(true);
   for (const box of BOXES) {
     document.getElementById(`box${box}`).value = poops[box] ?? 0;
@@ -296,7 +316,11 @@ async function saveCounts() {
     for (const box of BOXES) {
       counts[box] = Number(document.getElementById(`box${box}`).value) || 0;
     }
-    await post(`/api/review/${id}/counts`, {counts});
+    const result = await post(`/api/review/${id}/counts`, {counts});
+    if (result.error) {
+      snack(`#${id}: ${result.error}`);
+      return;
+    }
     undoable.push(id);
     snack(`#${id}: clean, ${Object.values(counts).join('/')}`);
     if (eventFromPath() === id) await load();
@@ -372,7 +396,12 @@ function watch(index) {
   video.play();
 }
 
-async function rescan() { closeSheet(); await post('/api/review/rescan'); load(); }
+async function rescan() {
+  closeSheet();
+  const result = await post('/api/review/rescan');
+  if (result.error) snack(result.error);
+  load();
+}
 
 function catButton(text, value, key) {
   const button = document.createElement('button');

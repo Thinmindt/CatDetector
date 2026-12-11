@@ -137,13 +137,21 @@ def test_a_request_for_a_strip_being_built_waits_for_that_build(
     db: Any, tmp_path: Path, queue: list[Any]
 ) -> None:
     """Two callers for one clip, the builder and the page, decode it once."""
+    building = threading.Event()
+    second_at_lock = threading.Event()
     release = threading.Event()
     frames = RecordingFrames(tmp_path / "cache", db)
     build = frames._build_strip
+    build_lock = frames._build_lock
 
     def slow_build(clip_id: int, clip: Path) -> Path | None:
+        building.set()
         release.wait(WAIT_SECONDS)
         return build(clip_id, clip)
+
+    def noted_build_lock(clip_id: int) -> threading.Lock:
+        second_at_lock.set()
+        return build_lock(clip_id)
 
     frames._build_strip = slow_build  # type: ignore[method-assign]
     clip = queue[0].clips[0]
@@ -154,9 +162,11 @@ def test_a_request_for_a_strip_being_built_waits_for_that_build(
         )
         for _ in range(2)
     ]
-    for caller in callers:
-        caller.start()
-    time.sleep(0.2)
+    callers[0].start()
+    assert building.wait(WAIT_SECONDS)
+    frames._build_lock = noted_build_lock  # type: ignore[method-assign]
+    callers[1].start()
+    assert second_at_lock.wait(WAIT_SECONDS)
     release.set()
     for caller in callers:
         caller.join(WAIT_SECONDS)
