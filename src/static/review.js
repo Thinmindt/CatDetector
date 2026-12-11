@@ -72,8 +72,14 @@ function clipBlock(c, prev) {
 function show(data) {
   if (data.error) {
     snack(data.error);
-    // With no event on screen the snack's few seconds are all the page shows.
-    if (!current) document.getElementById('meta').textContent = `${data.error}; reload to try again`;
+    // With no event on screen the snack's few seconds are all the page shows, so
+    // the error also takes the line of whichever screen is up: the empty viewer
+    // on a first load, or the done screen, whose "nothing left" it can no longer claim.
+    if (!current) {
+      const line = `${data.error}; reload to try again`;
+      document.getElementById('meta').textContent = line;
+      document.getElementById('donetext').textContent = line;
+    }
     return;
   }
   current = data.event;
