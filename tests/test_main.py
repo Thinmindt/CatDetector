@@ -148,31 +148,67 @@ def test_a_stalled_camera_ends_the_process_through_the_usual_cleanup() -> None:
 
 
 def test_frames_flow_before_the_review_database_opens(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    camera_manager: Any,
+    fake_encoders: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Regression: the service opened the review database first, waiting up to a
+    """Regression: startup opened the review database first, waiting up to a
     minute on a regroup's lock, and recorded nothing meanwhile."""
-    monkeypatch.setattr(Config, "DB_PATH", str(tmp_path / "captures.db"))
+    for setting, path in (
+        ("DB_PATH", "captures.db"),
+        ("REVIEW_CACHE_DIR", "cache"),
+        ("LOCAL_CLIP_DIR", "clips"),
+        ("NETWORK_SHARE_DIR", "share"),
+        ("CAPTURES_DIR", "share/captures"),
+    ):
+        monkeypatch.setattr(Config, setting, str(tmp_path / path))
     regroup = (tmp_path / "captures.db.lock").open("a")
     fcntl.flock(regroup, fcntl.LOCK_EX)
-    spy: Any = MonitorSpy(stalled_for=main.CAPTURE_STALL_SECONDS + 1)
-    start = spy.start_frame_distribution
+    calls: list[str] = []
+    start = camera_manager.start_frame_distribution
+    build_review = main.build_review
+    reviews: list[Any] = []
 
     def start_then_regroup_ends() -> None:
+        calls.append("frames")
         start()
         regroup.close()
 
-    def open_review_db() -> None:
-        main.open_db().close()
-        spy.calls.append("review open")
+    def noted_build_review() -> Any:
+        reviews.append(build_review())
+        calls.append("review open")
+        return reviews[-1]
 
-    spy.start_frame_distribution = start_then_regroup_ends
+    monkeypatch.setattr(
+        camera_manager, "start_frame_distribution", start_then_regroup_ends
+    )
+    monkeypatch.setattr(main, "build_review", noted_build_review)
+    monkeypatch.setattr(main, "run", lambda app: None)
+    monkeypatch.setattr(main, "watch_capture", lambda _: calls.append("watching"))
+
+    main.run_service(camera_manager)
+
+    assert calls == ["frames", "review open", "watching"]
+    assert reviews[0] is not None
+    reviews[0].ahead.stop(timeout=5)
+    reviews[0].db.close()
+
+
+def test_a_sigterm_while_the_review_opens_runs_the_usual_cleanup() -> None:
+    """The review open waits up to a minute; systemctl stop during it must
+    still finish the clip being written."""
+    spy: Any = MonitorSpy()
+
+    def stopped_while_opening() -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, fail_if_not_replaced)
     with pytest.raises(SystemExit):
-        main.monitor(spy, open_review_db, spy, spy)
+        main.monitor(spy, stopped_while_opening, spy, spy)
 
     assert spy.calls == [
         "start",
-        "review open",
         "stop distribution",
         "recorder cleanup",
         "transfer stop",

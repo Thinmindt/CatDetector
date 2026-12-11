@@ -233,6 +233,18 @@ def build_review() -> Review | None:
         return None
 
 
+def run_service(camera_manager: CameraManager) -> None:
+    """Record, stream and serve the page until a signal or a stall."""
+    share = pathlib.Path(Config.NETWORK_SHARE_DIR)
+    local_clips = pathlib.Path(Config.LOCAL_CLIP_DIR)
+    recorder = build_recorder(camera_manager, local_clips)
+    transfer = build_transfer(local_clips, share) if recorder else None
+    streamer = WebStreamer(camera_manager=camera_manager, motion_recorder=recorder)
+    heartbeat = build_heartbeat(camera_manager, recorder)
+    log.info("Starting cat detector with shared camera")
+    monitor(camera_manager, lambda: serve(streamer), recorder, transfer, heartbeat)
+
+
 def serve(streamer: WebStreamer) -> None:
     """Open the review half, waiting out a regroup, then serve the page on its
     own thread."""
@@ -490,14 +502,4 @@ if __name__ == "__main__":
     arguments = parse_args(sys.argv[1:])
     if arguments.regroup or arguments.stage or arguments.calibrate:
         sys.exit(run_command(arguments))
-    share = pathlib.Path(Config.NETWORK_SHARE_DIR)
-    local_clips = pathlib.Path(Config.LOCAL_CLIP_DIR)
-
-    camera_manager = CameraManager()
-    recorder = build_recorder(camera_manager, local_clips)
-    transfer = build_transfer(local_clips, share) if recorder else None
-    streamer = WebStreamer(camera_manager=camera_manager, motion_recorder=recorder)
-    heartbeat = build_heartbeat(camera_manager, recorder)
-
-    log.info("Starting cat detector with shared camera")
-    monitor(camera_manager, lambda: serve(streamer), recorder, transfer, heartbeat)
+    run_service(CameraManager())
