@@ -8,6 +8,10 @@ async function pollStatus() {
   const s = await get('/api/status');
   const box = document.getElementById('status');
   const feed = document.getElementById('feed');
+  if (s.error) {
+    box.textContent = `The status could not be read: ${s.error}`;
+    return;
+  }
   feed.hidden = !s.detector;
   if (!s.detector) {
     box.textContent = 'The detector is not running; this is the review-only server.';

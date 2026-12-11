@@ -1,7 +1,9 @@
 """Screenshot the review page at phone and desktop sizes, with no camera.
 
 Run by hand -- `uv run python tests/manual/check_page.py [--filter multi]
-[--event 42] [--path '/timeline?hours=22-6']`. It serves the app from a copy
+[--event 42] [--path '/timeline?hours=22-6'] [--fail /api/timeline]`. --fail
+answers the first request for that path with a 500, to see the page say so.
+It serves the app from a copy
 of the review database on a spare port, shoots it with headless chromium, and
 writes test_images/page-<size>.png. It does not touch the camera or the live
 database, so it runs beside the service. Named check_*.py so pytest never collects it.
@@ -22,6 +24,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from flask import Flask, abort, request
+
 from config import Config
 from src.review.api import Review
 from src.review.capture_db import CaptureDB
@@ -35,7 +39,7 @@ START_TIMEOUT = 30
 RENDER_BUDGET_MS = 15000
 
 
-def serve(db_copy: Path) -> None:
+def serve(db_copy: Path, fail: str | None) -> None:
     db = CaptureDB(
         db_copy,
         gap_seconds=Config.EVENT_GAP_SECONDS,
@@ -47,7 +51,21 @@ def serve(db_copy: Path) -> None:
         Path(Config.CAPTURES_DIR),
         Config.CAT_NAMES,
     )
-    create_app(None, review).run(host="127.0.0.1", port=PORT, threaded=True)
+    app = create_app(None, review)
+    if fail:
+        fail_once(app, fail)
+    app.run(host="127.0.0.1", port=PORT, threaded=True)
+
+
+def fail_once(app: Flask, path: str) -> None:
+    """Answer the first request for path with a 500, as a server fault would."""
+    pending = [path]
+
+    @app.before_request
+    def fail() -> None:
+        if request.path in pending:
+            pending.remove(request.path)
+            abort(500)
 
 
 def wait_for(url: str) -> None:
@@ -90,6 +108,11 @@ def main() -> None:
     parser.add_argument(
         "--path", help="any page address instead, e.g. '/timeline?label=not_cat'"
     )
+    parser.add_argument(
+        "--fail",
+        metavar="API_PATH",
+        help="answer the first request for this path with a 500, e.g. /api/timeline",
+    )
     args = parser.parse_args()
     query = f"?filter={args.filter}" if args.filter else ""
     path = f"/review/{args.event}" if args.event else "/review"
@@ -99,7 +122,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as scratch:
         db_copy = Path(scratch) / "captures.db"
         shutil.copy(Config.DB_PATH, db_copy)
-        threading.Thread(target=serve, args=(db_copy,), daemon=True).start()
+        threading.Thread(target=serve, args=(db_copy, args.fail), daemon=True).start()
         url = f"http://127.0.0.1:{PORT}{path}{query}"
         wait_for(url)
         print(f"address: {path}{query}")

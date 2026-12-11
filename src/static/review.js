@@ -70,6 +70,10 @@ function clipBlock(c, prev) {
 }
 
 function show(data) {
+  if (data.error) {
+    snack(data.error);
+    return;
+  }
   current = data.event;
   document.getElementById('viewer').hidden = !current;
   document.getElementById('done').hidden = !!current;
@@ -264,7 +268,11 @@ async function label(value) {
   setBusy(true);
   const id = current.id;
   try {
-    await post(`/api/review/${id}/label`, {value});
+    const result = await post(`/api/review/${id}/label`, {value});
+    if (result.error) {
+      snack(`#${id}: ${result.error}`);
+      return;
+    }
     undoable.push(id);
     snack(`#${id}: ${value.replace('_', ' ')}`);
     if (eventFromPath() === id) await load();  // else Back or Forward moved on
@@ -277,7 +285,11 @@ async function label(value) {
 async function startClean() {
   if (!current || busy) return;
   const poops = current.poops || {};
-  await post(`/api/review/${current.id}/label`, {value: 'clean'});
+  const result = await post(`/api/review/${current.id}/label`, {value: 'clean'});
+  if (result.error) {
+    snack(`#${current.id}: ${result.error}`);
+    return;
+  }
   showCleanForm(true);
   for (const box of BOXES) {
     document.getElementById(`box${box}`).value = poops[box] ?? 0;
@@ -296,7 +308,11 @@ async function saveCounts() {
     for (const box of BOXES) {
       counts[box] = Number(document.getElementById(`box${box}`).value) || 0;
     }
-    await post(`/api/review/${id}/counts`, {counts});
+    const result = await post(`/api/review/${id}/counts`, {counts});
+    if (result.error) {
+      snack(`#${id}: ${result.error}`);
+      return;
+    }
     undoable.push(id);
     snack(`#${id}: clean, ${Object.values(counts).join('/')}`);
     if (eventFromPath() === id) await load();
@@ -372,7 +388,12 @@ function watch(index) {
   video.play();
 }
 
-async function rescan() { closeSheet(); await post('/api/review/rescan'); load(); }
+async function rescan() {
+  closeSheet();
+  const result = await post('/api/review/rescan');
+  if (result.error) snack(result.error);
+  load();
+}
 
 function catButton(text, value, key) {
   const button = document.createElement('button');
