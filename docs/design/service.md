@@ -34,8 +34,12 @@ are in the [glossary](../DESIGN.md#glossary).
 
 If the recorder cannot be constructed, the web stream still comes up — it is
 often how you find out something is wrong — and a review database that fails to
-open leaves the Live tab up. A share that is not mounted stops neither:
-recording goes to local disk.
+open leaves the Live tab up. The review half then stays off until the service
+restarts, and the warning says so (2026-12-11): a later open would need a lazy
+review behind the blueprint `create_app` registers once, and only an operator's
+`--regroup`, which the README says to run with the service stopped, holds the
+lock that long. `Restart=on-failure` does not fire for it. A share that is not
+mounted stops neither: recording goes to local disk.
 
 ### Shutdown stops the producer first
 

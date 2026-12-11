@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from types import FrameType
 
 from config import Config
@@ -77,17 +77,22 @@ def _force_exit() -> None:
 
 def monitor(
     camera_manager: CameraManager,
+    serve: Callable[[], None],
     motion_recorder: MotionRecorder | None = None,
     clip_transfer: ClipTransfer | None = None,
     heartbeat: CaptureHeartbeat | None = None,
 ) -> None:
-    """Start monitoring by starting frame distribution"""
+    """Start frame distribution, then serve the page, then watch the capture.
+
+    serve() may wait out a regroup for up to a minute; frames are recorded
+    meanwhile, and the stall check starts once it returns."""
     log.info("Starting motion monitoring with circular buffer...")
     signal.signal(signal.SIGTERM, _exit_on_sigterm)
     try:
         camera_manager.start_frame_distribution()
         if heartbeat:
             heartbeat.start()
+        serve()
         watch_capture(camera_manager)
     except KeyboardInterrupt:
         log.info("Monitoring stopped by user")
@@ -220,8 +225,20 @@ def build_review() -> Review | None:
     try:
         return open_review()
     except Exception as error:
-        log.warning("Review unavailable (%s) - continuing with the live feed", error)
+        log.warning(
+            "Review unavailable (%s) - continuing with the live feed;"
+            " review stays off until the service restarts",
+            error,
+        )
         return None
+
+
+def serve(streamer: WebStreamer) -> None:
+    """Open the review half, waiting out a regroup, then serve the page on its
+    own thread."""
+    app = create_app(streamer, build_review())
+    threading.Thread(target=run, args=(app,), daemon=True).start()
+    log.info("Live feed and review at http://<pi-ip>:%d", WEB_PORT)
 
 
 def regroup_events() -> dict[str, int]:
@@ -480,11 +497,7 @@ if __name__ == "__main__":
     recorder = build_recorder(camera_manager, local_clips)
     transfer = build_transfer(local_clips, share) if recorder else None
     streamer = WebStreamer(camera_manager=camera_manager, motion_recorder=recorder)
-    app = create_app(streamer, build_review())
-    threading.Thread(target=run, args=(app,), daemon=True).start()
+    heartbeat = build_heartbeat(camera_manager, recorder)
 
     log.info("Starting cat detector with shared camera")
-    log.info("Live feed and review at http://<pi-ip>:%d", WEB_PORT)
-
-    heartbeat = build_heartbeat(camera_manager, recorder)
-    monitor(camera_manager, recorder, transfer, heartbeat)
+    monitor(camera_manager, lambda: serve(streamer), recorder, transfer, heartbeat)

@@ -35,6 +35,8 @@ Words with a meaning of their own are in the [glossary](../DESIGN.md#glossary).
     (2026-09-18)](#the-share-is-read-outside-the-database-lock-2026-09-18)
   - [The startup ingest runs on its own thread
     (2026-09-22)](#the-startup-ingest-runs-on-its-own-thread-2026-09-22)
+  - [Frames flow before the review database opens
+    (2026-12-11)](#frames-flow-before-the-review-database-opens-2026-12-11)
 
 ## The system at a glance
 
@@ -191,3 +193,13 @@ operation only after one to two minutes. Run before `monitor()` starts frame
 distribution, the scan would delay the first recording by that timeout while the
 share is down, with the camera and encoder already up. The review page can come
 up a few seconds before the scan lands; `rescan` covers a reviewer who beats it.
+
+### Frames flow before the review database opens (2026-12-11)
+
+Opening the review database waits up to 60 s for a `--regroup` that holds its
+lock (`HOLD_WAIT_SECONDS`). Opened before frame distribution, a start that
+overlapped a regroup recorded nothing for that minute. `monitor()` starts
+frames, then opens the review half and serves the page inside its `try`, so
+SIGTERM still runs the usual shutdown. The cost: the stall check starts only
+once the open returns, so a camera that stalls during the wait is caught up to
+60 s late.
