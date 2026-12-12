@@ -89,17 +89,19 @@ async function refresh() {
   answered = mine;
   if (body.error) {
     data = null;
-    renderRefused(body.error);
+    renderRefused(body);
     return;
   }
   data = body;
   render();
 }
 
-function renderRefused(message) {
+// A 400 is the filter's fault; anything else is the server's or the network's.
+function renderRefused({error, status}) {
   renderChips();
-  document.getElementById('summary').textContent =
-    `This filter could not be read (${message}); clear it to start again.`;
+  document.getElementById('summary').textContent = status === 400
+    ? `This filter could not be read (${error}); clear it to start again.`
+    : `The timeline could not be loaded (${error}); reload to try again.`;
   document.querySelector('#rows tbody').innerHTML = '';
   stagingAllowed();
 }

@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -24,6 +25,7 @@ from conftest import (
 
 import main
 from src.clips.sidecar import CloseReason, read_sidecar
+from src.review import capture_db
 from src.review.capture_db import CaptureDB, DatabaseInUseError, JoinRefusedError
 
 # --- ingest and labels ------------------------------------------------------
@@ -840,7 +842,7 @@ def test_a_refused_regroup_keeps_its_shared_hold(db: Any) -> None:
 
 
 def test_opening_waits_out_a_regroup_and_gives_up_after_the_wait(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A service restarted during a regroup must not lose review for the run."""
     path = tmp_path / "captures.db"
@@ -849,7 +851,13 @@ def test_opening_waits_out_a_regroup_and_gives_up_after_the_wait(
     with pytest.raises(DatabaseInUseError):
         CaptureDB(path, gap_seconds=GAP, box_distance_px=DISTANCE, hold_wait_seconds=0)
 
-    threading.Timer(0.3, lock.close).start()
-    started = time.monotonic()
+    polls: list[float] = []
+
+    def regroup_ends(seconds: float) -> None:
+        polls.append(seconds)
+        lock.close()
+
+    clock = SimpleNamespace(monotonic=time.monotonic, sleep=regroup_ends)
+    monkeypatch.setattr(capture_db, "time", clock)
     CaptureDB(path, gap_seconds=GAP, box_distance_px=DISTANCE).close()
-    assert time.monotonic() - started >= 0.2
+    assert polls == [capture_db.HOLD_POLL_SECONDS]

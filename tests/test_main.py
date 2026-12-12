@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import logging
 import os
 import signal
@@ -102,6 +103,10 @@ def fail_if_not_replaced(*args: object) -> None:
     raise AssertionError("monitor() did not install its SIGTERM handler")
 
 
+def no_page() -> None:
+    """serve() for tests that are not about the page."""
+
+
 def test_sigterm_runs_the_same_cleanup_as_ctrl_c() -> None:
     """systemd and kill stop a process with SIGTERM. Without a handler the
     process dies on the spot and the clip being written is never finished."""
@@ -111,7 +116,7 @@ def test_sigterm_runs_the_same_cleanup_as_ctrl_c() -> None:
     try:
         timer.start()
         with pytest.raises(SystemExit):
-            main.monitor(spy, spy, spy)
+            main.monitor(spy, no_page, spy, spy)
     finally:
         timer.cancel()
         signal.signal(signal.SIGTERM, previous)
@@ -130,7 +135,7 @@ def test_a_stalled_camera_ends_the_process_through_the_usual_cleanup() -> None:
     spy: Any = MonitorSpy(stalled_for=main.CAPTURE_STALL_SECONDS + 1)
 
     with pytest.raises(SystemExit) as exit_info:
-        main.monitor(spy, spy, spy)
+        main.monitor(spy, no_page, spy, spy)
 
     assert exit_info.value.code == main.EXIT_CAPTURE_STALLED
     assert exit_info.value.code != 0
@@ -140,6 +145,91 @@ def test_a_stalled_camera_ends_the_process_through_the_usual_cleanup() -> None:
         "recorder cleanup",
         "transfer stop",
     ]
+
+
+def test_frames_flow_before_the_review_database_opens(
+    camera_manager: Any,
+    fake_encoders: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: startup opened the review database first, waiting up to a
+    minute on a regroup's lock, and recorded nothing meanwhile."""
+    for setting, path in (
+        ("DB_PATH", "captures.db"),
+        ("REVIEW_CACHE_DIR", "cache"),
+        ("LOCAL_CLIP_DIR", "clips"),
+        ("NETWORK_SHARE_DIR", "share"),
+        ("CAPTURES_DIR", "share/captures"),
+    ):
+        monkeypatch.setattr(Config, setting, str(tmp_path / path))
+    regroup = (tmp_path / "captures.db.lock").open("a")
+    fcntl.flock(regroup, fcntl.LOCK_EX)
+    calls: list[str] = []
+    start = camera_manager.start_frame_distribution
+    build_review = main.build_review
+    reviews: list[Any] = []
+
+    def start_then_regroup_ends() -> None:
+        calls.append("frames")
+        start()
+        regroup.close()
+
+    def noted_build_review() -> Any:
+        reviews.append(build_review())
+        calls.append("review open")
+        return reviews[-1]
+
+    monkeypatch.setattr(
+        camera_manager, "start_frame_distribution", start_then_regroup_ends
+    )
+    monkeypatch.setattr(main, "build_review", noted_build_review)
+    monkeypatch.setattr(main, "run", lambda app: None)
+    monkeypatch.setattr(main, "watch_capture", lambda _: calls.append("watching"))
+
+    main.run_service(camera_manager)
+
+    assert calls == ["frames", "review open", "watching"]
+    assert reviews[0] is not None
+    reviews[0].ahead.stop(timeout=5)
+    reviews[0].db.close()
+
+
+def test_a_sigterm_while_the_review_opens_runs_the_usual_cleanup() -> None:
+    """The review open waits up to a minute; systemctl stop during it must
+    still finish the clip being written."""
+    spy: Any = MonitorSpy()
+
+    def stopped_while_opening() -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, fail_if_not_replaced)
+    with pytest.raises(SystemExit):
+        main.monitor(spy, stopped_while_opening, spy, spy)
+
+    assert spy.calls == [
+        "start",
+        "stop distribution",
+        "recorder cleanup",
+        "transfer stop",
+    ]
+
+
+def test_a_review_half_that_cannot_open_says_it_stays_off_until_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "captures.db"
+    regroup = (tmp_path / "captures.db.lock").open("a")
+    fcntl.flock(regroup, fcntl.LOCK_EX)
+    monkeypatch.setattr(
+        main,
+        "open_db",
+        lambda: CaptureDB(path, gap_seconds=1, box_distance_px=1, hold_wait_seconds=0),
+    )
+
+    assert main.build_review() is None
+    assert "review stays off until the service restarts" in caplog.text
+    regroup.close()
 
 
 def test_the_stall_check_follows_the_camera(
@@ -175,7 +265,7 @@ def test_monitor_runs_the_heartbeat_alongside_capture() -> None:
     heartbeat: Any = HeartbeatSpy(spy.calls)
 
     with pytest.raises(SystemExit):
-        main.monitor(spy, spy, spy, heartbeat)
+        main.monitor(spy, no_page, spy, spy, heartbeat)
 
     assert spy.calls[:2] == ["start", "heartbeat start"]
     assert spy.calls[-1] == "heartbeat stop"
