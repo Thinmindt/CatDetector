@@ -128,8 +128,8 @@ queue with the reason beside it.
 codespell, lint, format check, type check, the JavaScript lint, the vendored-d3
 check, tests. `scripts/check.sh` runs them; run it and report the result, and
 commit only when it exits 0 (piped into `tail`, its failure is lost).
-`.github/workflows/ci.yml` runs the same script on every push (its `check`
-job), and its `install` job runs the README's install steps on a clean Debian
+`.github/workflows/ci.yml` runs the same script on every push to a branch
+other than `deploy` (its `check` job), and its `install` job runs the README's install steps on a clean Debian
 as an ordinary user, then the tests, so a README that no longer installs fails
 CI.
 

@@ -278,6 +278,27 @@ def test_a_branch_moved_back_after_a_deploy_cut_off_is_skipped(pi: Pi) -> None:
     assert result.stdout == f"skipped: {ahead}\n"
 
 
+def test_the_readme_puts_a_pi_back_after_a_hand_move_off_main(pi: Pi) -> None:
+    git(pi.upstream, "switch", "-q", "-c", "by-hand")
+    off_main = pi.move_deploy("off main")
+    git(pi.upstream, "switch", "-q", "main")
+    pi.run()
+    assert pi.head() == off_main
+    git(pi.upstream, "branch", "-f", "deploy", "main")
+    newer = pi.move_deploy("newer")
+    assert pi.run().stdout.startswith("skipped: the checkout has commits")
+
+    git(pi.checkout, "fetch", "-q", str(pi.upstream), "deploy")
+    git(pi.checkout, "reset", "-q", "--keep", "FETCH_HEAD")
+    assert pi.head() == newer
+    pi.run()
+    newest = pi.move_deploy("newest")
+    result = pi.run()
+
+    assert result.returncode == 0, result.stderr
+    assert pi.head() == newest
+
+
 def test_a_rollback_leaves_a_branch_checked_out_during_it_alone(pi: Pi) -> None:
     good = pi.move_deploy("good")
     pi.run()

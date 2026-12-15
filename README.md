@@ -195,9 +195,16 @@ when the Pi goes quiet.
    ```
 
    If the Pi already ran that other commit, it skips every deploy after it, and
-   the journal says the checkout has commits the deploy branch does not. As the
-   checkout's owner, put it back with `git reset --keep` to the commit `deploy`
-   names, then run `uv sync --locked` and `sudo systemctl restart catdetector`.
+   the journal says the checkout has commits the deploy branch does not. Put it
+   back as the checkout's owner, in the checkout, on `main`, fetching from the
+   repository `DEPLOY_REPO` names:
+
+   ```
+   git fetch https://github.com/you/catdetector deploy
+   git reset --keep FETCH_HEAD
+   uv sync --locked
+   sudo systemctl restart catdetector
+   ```
 
    To see which commit runs, and what the last checks did:
 
@@ -449,7 +456,8 @@ npm run vendor               # after changing d3's version in package.json
 check, mypy, eslint, a check that the committed d3 matches the version
 `package.json` pins, and pytest, whose tests include the documents' own: links,
 settings, options, keys, spelling and readability. GitHub Actions runs the same
-script on every push, and every commit must pass it. A second job runs this
+script on every push to a branch other than `deploy`, and every commit must pass
+it. A second job runs this
 README's install steps on a clean Debian, then the tests. Read
 [docs/DESIGN.md](docs/DESIGN.md) and the decisions behind the part you change
 before changing behavior, [docs/STYLE.md](docs/STYLE.md) before writing code,

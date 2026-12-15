@@ -201,12 +201,14 @@ does not run on pushes to `deploy`: a push with a deploy key, unlike one with
 the workflow's token, starts runs, and those would check the merge commit
 again.
 
-Only a holder of the deploy key, which only `main`'s `deploy` job can read, and
-the repository's admin may move `deploy` (the owner's decision, 2026-12-14). The
-job pushes with an SSH deploy key with write access, kept as the secret
+Only holders of a write deploy key and the repository's admin may move
+`deploy`, and CI's key, which only `main`'s `deploy` job can read, is to be the
+one write deploy key (the owner's decision, 2026-12-14). Any other write deploy
+key added to the repository could move `deploy` too, and so run code on the Pi.
+The job pushes with an SSH deploy key with write access, kept as the secret
 `DEPLOY_KEY` of a GitHub environment, `deploy`, that only `main` may use, so a
 run on any other branch or pull request cannot read it. A ruleset on `deploy`
-lets only deploy keys and the admin create, update or delete it. The workflow's
+lets only write deploy keys and the admin create, update or delete it. The workflow's
 own token is not used: an exception for GitHub Actions in that ruleset would
 reach every workflow run on every branch, and a branch can carry a workflow of
 its own. Without the key, the job falls back to the token, the push is refused,
@@ -217,8 +219,8 @@ The push is a plain one, so it only ever moves `deploy` forward. A re-run of an
 older commit is refused, and once `deploy` is on a commit `main` lacks, every
 push is refused until the admin moves it back to `origin/main`; a Pi that
 already ran that commit skips every deploy after it until it is reset too, as
-the README's install step says. A refused push fails the job, and the merge commit's checks read
-failed though `check` and `install` passed. The job checks out every branch's
+the README's install step says. A refused push fails the job, and the merge
+commit's checks read failed though `check` and `install` passed. The job checks out every branch's
 history, since a one-commit checkout cannot see `deploy`'s commit and refuses
 to move it.
 
