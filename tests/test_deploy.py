@@ -296,17 +296,17 @@ def test_the_readme_moves_deploy_to_main_from_a_stale_clone(pi: Pi) -> None:
     git(pi.tmp, "clone", "-q", str(pi.upstream), str(admin))
     identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
     git(admin, *identity, "commit", "-q", "--allow-empty", "-m", "unpushed")
-    pi.move_deploy("newer")
 
     def run(after: str) -> str:
         for command in readme_commands(after):
             git(admin, *command.split()[1:])
         return git(pi.upstream, "rev-parse", "deploy")
 
-    main = git(pi.upstream, "rev-parse", "main")
-    assert run("the first time before the script runs:") == main
+    newer = pi.commit(pi.upstream, "newer")
+    assert run("the first time before the script runs:") == newer
+    newest = pi.commit(pi.upstream, "newest")
     move_deploy_off_main(pi)
-    assert run("until the repository's admin puts it back:") == main
+    assert run("until the repository's admin puts it back:") == newest
 
 
 def test_the_readme_puts_a_pi_back_after_a_hand_move_off_main(pi: Pi) -> None:
