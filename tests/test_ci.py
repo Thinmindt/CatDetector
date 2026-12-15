@@ -84,6 +84,12 @@ def deploy_from(tmp: Path, commit: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_a_run_on_main_waits_for_the_one_before_rather_than_canceling_it() -> None:
+    cancel = re.search(r"^  cancel-in-progress: (.*)$", CI, re.MULTILINE)
+    assert cancel
+    assert cancel.group(1) == "${{ github.ref != 'refs/heads/main' }}"
+
+
 def test_the_deploy_job_waits_for_every_other_job() -> None:
     needs = setting("needs").strip("[]").split(", ")
     assert set(needs) == set(JOBS) - {"deploy"}
@@ -91,6 +97,11 @@ def test_the_deploy_job_waits_for_every_other_job() -> None:
 
 def test_the_deploy_job_runs_only_for_main_and_only_when_its_needs_passed() -> None:
     assert setting("if") == "github.ref == 'refs/heads/main'"
+
+
+def test_the_deploy_job_pushes_with_the_key_only_main_can_read() -> None:
+    assert setting("environment") == "deploy"
+    assert setting("ssh-key") == "${{ secrets.DEPLOY_KEY }}"
 
 
 def test_the_deploy_job_moves_deploy_forward_to_its_commit(tmp_path: Path) -> None:

@@ -179,8 +179,8 @@ The deploy line holds the repository, the commit, a dirty flag (always `no`,
 since a dirty checkout is skipped), the host, the UTC time and the result, and
 goes to the journal too. Whoever can move `deploy` in the repository
 `DEPLOY_REPO` names runs code as the checkout's owner on the Pi within 10
-minutes, and as root once root re-runs `install-service.sh`. Without a branch
-rule on GitHub, that is whoever can push to the repository.
+minutes, and as root once root re-runs `install-service.sh`. The next decision
+limits that to CI's `deploy` job and the repository's admin.
 
 ### CI moves the `deploy` branch (2026-12-14)
 
@@ -190,16 +190,29 @@ jobs of one workflow, so `needs:` holds the push until both pass in the same
 run: a failed or unfinished check never moves the branch. A separate workflow
 on `workflow_run` would start once per finished workflow, have to look up the
 other's result for the same commit, and run only from `main`'s copy, so none of
-it could be tried before a merge.
+it could be tried before a merge. On `main` a run waits for the one before it
+rather than canceling it, so a re-run of an older commit cannot cut off a newer
+commit's deploy; elsewhere a newer run still cancels the older.
+
+Only a holder of the deploy key, which only `main`'s `deploy` job can read, and
+the repository's admin may move `deploy` (the owner's decision, 2026-12-14). The
+job pushes with an SSH deploy key with write access, kept as the secret
+`DEPLOY_KEY` of a GitHub environment, `deploy`, that only `main` may use, so a
+run on any other branch or pull request cannot read it. A ruleset on `deploy`
+lets only deploy keys and the admin create, update or delete it. The workflow's
+own token is not used: an exception for GitHub Actions in that ruleset would
+reach every workflow run on every branch, and a branch can carry a workflow of
+its own. Without the key, the job falls back to the token, the push is refused,
+and the job fails. The README's install step says how to set the key, the
+environment and the ruleset up.
 
 The push is a plain one, so it only ever moves `deploy` forward. A re-run of an
-older commit, or a branch moved by hand to a commit `main` lacks, is refused and
-the job fails, which shows. It runs from a checkout with every branch's history:
-the default one-commit checkout cannot see `deploy`'s commit, so it refuses
-every push. Only this job's token may write; the others read. The branch rule
-meant for `deploy`, a ruleset on GitHub that the repository's owner sets, lets
-only this job and the repository's admin update it, so the hand move still
-works and nobody else's push runs on the Pi.
+older commit is refused, and once `deploy` is on a commit `main` lacks, every
+push is refused until the admin moves it back with `git push --force origin
+main:deploy`. A refused push fails the job, and the merge commit's checks read
+failed though `check` and `install` passed. The job checks out every branch's
+history, since a one-commit checkout cannot see `deploy`'s commit and refuses
+to move it.
 
 ### After an unclean stop the camera stays busy ~10-15 s
 

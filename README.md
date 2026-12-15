@@ -169,7 +169,23 @@ when the Pi goes quiet.
    ```
 
    After that, CI moves `deploy` forward to each commit on `main` whose checks
-   pass, and the hand move above still works.
+   pass, and the hand move above still works. CI pushes with a deploy key that
+   only runs on `main` can read. To set it up, in the repository's settings on
+   GitHub:
+
+   - Under Environments, add one named `deploy`, and limit its deployment
+     branches to `main`.
+   - Make a key pair with `ssh-keygen -t ed25519 -N '' -f deploy_key`. Add
+     `deploy_key.pub` under Deploy keys, with write access, and the contents of
+     `deploy_key` as the `deploy` environment's secret `DEPLOY_KEY`. Then
+     delete both files.
+   - Under Rules, add a branch ruleset for `deploy` that restricts creations,
+     updates and deletions and blocks force pushes, with Deploy keys and
+     Repository admin allowed to bypass it.
+
+   Move `deploy` by hand only to a commit already on `main`. From any other,
+   CI's pushes are refused until you put it back with `git push --force origin
+   main:deploy`.
 
    To see which commit runs, and what the last checks did:
 
