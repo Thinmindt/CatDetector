@@ -180,8 +180,8 @@ since a dirty checkout is skipped), the host, the UTC time and the result, and
 goes to the journal too. Whoever can move `deploy` in the repository
 `DEPLOY_REPO` names runs code as the checkout's owner on the Pi within 10
 minutes, and as root once root re-runs `install-service.sh`. The next decision
-limits that to holders of a write deploy key, CI's `deploy` job among them, and
-the repository's admin.
+limits who can move the branch; while `deploy.sh` fetches the short name
+`deploy`, a writer can still steer the Pi without moving it (below).
 
 ### CI moves the `deploy` branch (2026-12-14)
 
@@ -194,9 +194,9 @@ other's result for the same commit, and run only from `main`'s copy, so none of
 it could be tried before a merge. Each commit on `main` has a concurrency group
 of its own, so no run there cancels or waits for another: a re-run of an older
 commit cannot cut off a newer commit's deploy, and a hung run holds up only its
-own commit. Two runs can then finish out of order; the older one finds its
-commit already in `deploy` and passes without pushing. Elsewhere a newer run
-still cancels the older. The workflow
+own commit. Two runs can then push out of order; the older one's push is
+refused, and it passes once it finds its commit in `deploy`, fetched again
+after the refusal. Elsewhere a newer run still cancels the older. The workflow
 does not run on pushes to `deploy`: a push with a deploy key, unlike one with
 the workflow's token, starts runs, and those would check the merge commit
 again.
@@ -207,25 +207,32 @@ one write deploy key (the owner's decision, 2026-12-14). Any other write deploy
 key added to the repository could move `deploy` too, and so run code on the Pi.
 The job pushes with an SSH deploy key with write access, kept as the secret
 `DEPLOY_KEY` of a GitHub environment, `deploy`, that only `main` may use, so a
-run on any other branch or pull request cannot read it. A branch ruleset on
-`deploy` lets only write deploy keys and the admin create, update or delete it,
-and a tag ruleset lets no one create a tag `deploy`, since the Pi fetches the
-name and a tag would win over the branch. The workflow's own token is not used:
-an exception for GitHub Actions in that ruleset would reach every workflow run
-on every branch, and a branch can carry a workflow of its own. Without the key,
-the job falls back to the read-only token, the push is refused, and the job
-fails. The README's install step says how to set the key, the environment and
-the rulesets up.
+run on any other branch or pull request cannot read it. A ruleset on `deploy`
+lets only write deploy keys and the admin create, update or delete it. The
+workflow's own token is not used: an exception for GitHub Actions in that
+ruleset would reach every workflow run on every branch, and a branch can carry
+a workflow of its own. Without the key, the job falls back to the read-only
+token, the push is refused, and the job fails. The README's install step says
+how to set the key, the environment and the ruleset up.
 
-The job leaves `deploy` alone when it already holds the commit, as after a
-re-run of an older commit or a newer run that finished first. Otherwise the
-push is a plain one, so it only ever moves `deploy` forward: once `deploy` is
-on a commit `main` lacks, every push is refused, and the job fails and says so,
-until the admin moves it back to `origin/main`. A Pi that already ran that
-commit skips every deploy after it until it is reset too, as the README's
-install step says. A failed job makes the merge commit's checks read failed
-though `check` and `install` passed. The job checks out every branch's history,
-since a one-commit checkout cannot see `deploy`'s commit.
+The ruleset guards the branch, not the name. `deploy.sh` fetches the short name
+`deploy`, and git takes `refs/deploy`, then a tag `deploy`, over the branch
+(checked on git 2.43). No ruleset covers `refs/deploy`, and the branch
+ruleset does not cover the tag, so any writer could choose the Pi's commit
+while the script fetches that name. It must fetch `refs/heads/deploy` before
+`DEPLOY_REPO` names a repository others can push to; until then the README says
+to name one only you can push to.
+
+The push is a plain one, so it only ever moves `deploy` forward. When it is
+refused, the job fetches `deploy` again and passes if it already holds the
+commit, as after a re-run of an older commit or a newer run that pushed first.
+Otherwise the key is missing, or `deploy` is on a commit `main` lacks and every
+push is refused, the job failing and saying so, until the admin moves it back
+to `origin/main`. A Pi that already ran that commit skips every deploy after it
+until it is reset too, as the README's install step says. A failed job makes
+the merge commit's checks read failed though `check` and `install` passed. The
+job checks out every branch's history, since a one-commit checkout cannot see
+`deploy`'s commit.
 
 ### After an unclean stop the camera stays busy ~10-15 s
 
