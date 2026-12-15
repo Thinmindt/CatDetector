@@ -1,8 +1,5 @@
-name: install
+name: ci
 
-# The README's install steps, run as written on a clean Debian trixie by an ordinary
-# user with sudo, then the tests. Only what needs a Raspberry Pi is left out: see
-# scripts/readme_install.py.
 on:
   push:
   pull_request:
@@ -12,6 +9,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      # The page's JavaScript is linted with eslint, pinned by package-lock.json.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      # The tests extract frames from real clips through ffmpeg; cv2 needs libGL.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libgl1
+      # picamera2 is an apt package on Raspberry Pi OS only; the suite stubs it.
+      - run: uv sync --locked
+      - run: bash scripts/check.sh
+
+  # The README's install steps, run as written on a clean Debian trixie by an ordinary
+  # user with sudo, then the tests. Only what needs a Raspberry Pi is left out: see
+  # scripts/readme_install.py.
   install:
     runs-on: ubuntu-latest
     container: debian:trixie
