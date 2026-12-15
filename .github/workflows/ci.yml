@@ -60,8 +60,9 @@ jobs:
 
   # Moves the deploy branch, which an installation's Pi runs, to a commit on main
   # whose check and install passed. It pushes with the deploy key, a secret of the
-  # deploy environment, which only main may use. The push is refused unless it
-  # moves deploy forward, and it needs every branch's history to tell.
+  # deploy environment, which only main may use. A commit deploy already holds is
+  # left alone; otherwise the push is refused unless it moves deploy forward. Both
+  # need every branch's history to tell.
   deploy:
     needs: [check, install]
     if: github.ref == 'refs/heads/main'
@@ -72,4 +73,7 @@ jobs:
         with:
           fetch-depth: 0
           ssh-key: ${{ secrets.DEPLOY_KEY }}
-      - run: git push origin HEAD:refs/heads/deploy
+      - run: |
+          git merge-base --is-ancestor HEAD origin/deploy ||
+            git push origin HEAD:refs/heads/deploy ||
+            { echo "::error::deploy was not moved. If it is on a commit main lacks, put it back as the README's install step 7 says."; exit 1; }
