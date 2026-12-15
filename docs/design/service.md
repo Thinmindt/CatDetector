@@ -180,7 +180,8 @@ since a dirty checkout is skipped), the host, the UTC time and the result, and
 goes to the journal too. Whoever can move `deploy` in the repository
 `DEPLOY_REPO` names runs code as the checkout's owner on the Pi within 10
 minutes, and as root once root re-runs `install-service.sh`. The next decision
-limits that to CI's `deploy` job and the repository's admin.
+limits that to holders of a write deploy key, CI's `deploy` job among them, and
+the repository's admin.
 
 ### CI moves the `deploy` branch (2026-12-14)
 
@@ -190,9 +191,15 @@ jobs of one workflow, so `needs:` holds the push until both pass in the same
 run: a failed or unfinished check never moves the branch. A separate workflow
 on `workflow_run` would start once per finished workflow, have to look up the
 other's result for the same commit, and run only from `main`'s copy, so none of
-it could be tried before a merge. On `main` a run waits for the one before it
-rather than canceling it, so a re-run of an older commit cannot cut off a newer
-commit's deploy; elsewhere a newer run still cancels the older.
+it could be tried before a merge. Each commit on `main` has a concurrency group
+of its own, so no run there cancels or waits for another: a re-run of an older
+commit cannot cut off a newer commit's deploy, and a hung run holds up only its
+own commit. Two runs can then push out of order; the older one's push is
+refused, and its commit reads failed though the newer commit, which contains
+it, is deployed. Elsewhere a newer run still cancels the older. The workflow
+does not run on pushes to `deploy`: a push with a deploy key, unlike one with
+the workflow's token, starts runs, and those would check the merge commit
+again.
 
 Only a holder of the deploy key, which only `main`'s `deploy` job can read, and
 the repository's admin may move `deploy` (the owner's decision, 2026-12-14). The
@@ -208,8 +215,9 @@ environment and the ruleset up.
 
 The push is a plain one, so it only ever moves `deploy` forward. A re-run of an
 older commit is refused, and once `deploy` is on a commit `main` lacks, every
-push is refused until the admin moves it back with `git push --force origin
-main:deploy`. A refused push fails the job, and the merge commit's checks read
+push is refused until the admin moves it back to `origin/main`; a Pi that
+already ran that commit skips every deploy after it until it is reset too, as
+the README's install step says. A refused push fails the job, and the merge commit's checks read
 failed though `check` and `install` passed. The job checks out every branch's
 history, since a one-commit checkout cannot see `deploy`'s commit and refuses
 to move it.

@@ -1,4 +1,4 @@
-"""ci.yml's deploy job: when it runs, and its steps run against a fake origin."""
+"""ci.yml: when it and its deploy job run, what they may do, and the job's steps."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,8 @@ ENV = {
 
 
 def deploy_job() -> str:
-    return CI.partition("\n  deploy:\n")[2]
+    """The deploy job's lines, up to the next job or top-level key."""
+    return re.split(r"\n {0,2}(?=\S)", CI.partition("\n  deploy:\n")[2])[0]
 
 
 def setting(name: str, default: str = "") -> str:
@@ -34,8 +36,15 @@ def setting(name: str, default: str = "") -> str:
     return found.group(1) if found else default
 
 
-def run_steps() -> str:
-    return " && ".join(re.findall(r"^\s+- run: (.*)$", deploy_job(), re.MULTILINE))
+def run_steps() -> list[str]:
+    """Each step's script, whether `run:` opens the step or follows its name."""
+    found = re.finditer(
+        r"^( +)(?:- )?run: (.*)\n((?:\1 .*\n|\n)*)", deploy_job() + "\n", re.MULTILINE
+    )
+    return [
+        textwrap.dedent(block) if script.startswith("|") else script
+        for _, script, block in (step.groups() for step in found)
+    ]
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -74,8 +83,9 @@ def deploy_from(tmp: Path, commit: str) -> subprocess.CompletedProcess[str]:
     else:
         git(clone, "fetch", "-q", "--depth=1", "origin", commit)
     git(clone, "checkout", "-q", "--detach", commit)
-    return subprocess.run(  # noqa: S603 -- fixed argv
-        [BASH, "-c", run_steps()],
+    script = "\n".join(run_steps())
+    return subprocess.run(  # noqa: S603 -- the runner's bash flags: a failed step ends the job
+        [BASH, "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
         cwd=clone,
         capture_output=True,
         text=True,
@@ -84,10 +94,22 @@ def deploy_from(tmp: Path, commit: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_a_run_on_main_waits_for_the_one_before_rather_than_canceling_it() -> None:
-    cancel = re.search(r"^  cancel-in-progress: (.*)$", CI, re.MULTILINE)
-    assert cancel
-    assert cancel.group(1) == "${{ github.ref != 'refs/heads/main' }}"
+def test_no_run_on_main_cancels_or_waits_for_another() -> None:
+    group = re.search(r"^  group: (.*)$", CI, re.MULTILINE)
+    assert group
+    assert group.group(1) == (
+        "${{ github.workflow }}-"
+        "${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}"
+    )
+
+
+def test_moving_deploy_starts_no_run_of_its_own() -> None:
+    assert "  push:\n    branches-ignore: [deploy]\n" in CI.partition("\njobs:\n")[0]
+
+
+def test_no_job_gets_a_token_that_can_write() -> None:
+    assert re.findall(r"^ *permissions:.*$", CI, re.MULTILINE) == ["permissions:"]
+    assert "\npermissions:\n  contents: read\n" in CI
 
 
 def test_the_deploy_job_waits_for_every_other_job() -> None:

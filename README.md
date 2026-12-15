@@ -183,9 +183,21 @@ when the Pi goes quiet.
      updates and deletions and blocks force pushes, with Deploy keys and
      Repository admin allowed to bypass it.
 
+   Whoever can move `deploy` runs code on the Pi, so add the ruleset before the
+   script runs with `DEPLOY_REPO` set, whether or not CI moves the branch.
+
    Move `deploy` by hand only to a commit already on `main`. From any other,
-   CI's pushes are refused until you put it back with `git push --force origin
-   main:deploy`.
+   CI's pushes are refused until you put it back:
+
+   ```
+   git fetch origin
+   git push --force origin origin/main:deploy
+   ```
+
+   If the Pi already ran that other commit, it skips every deploy after it, and
+   the journal says the checkout has commits the deploy branch does not. As the
+   checkout's owner, put it back with `git reset --keep` to the commit `deploy`
+   names, then run `uv sync --locked` and `sudo systemctl restart catdetector`.
 
    To see which commit runs, and what the last checks did:
 

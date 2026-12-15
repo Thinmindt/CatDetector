@@ -2,11 +2,17 @@ name: ci
 
 on:
   push:
+    branches-ignore: [deploy]
   pull_request:
 
+permissions:
+  contents: read
+
+# Each commit on main has a group of its own, so no run on main cancels or
+# waits for another; elsewhere a newer run cancels the older.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
