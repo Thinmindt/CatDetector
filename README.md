@@ -457,8 +457,8 @@ check, mypy, eslint, a check that the committed d3 matches the version
 `package.json` pins, and pytest, whose tests include the documents' own: links,
 settings, options, keys, spelling and readability. GitHub Actions runs the same
 script on every push to a branch other than `deploy`, and every commit must pass
-it. A second job runs this
-README's install steps on a clean Debian, then the tests. Read
+it. A second job runs this README's install steps on a clean Debian, then the
+tests. Read
 [docs/DESIGN.md](docs/DESIGN.md) and the decisions behind the part you change
 before changing behavior, [docs/STYLE.md](docs/STYLE.md) before writing code,
 and the traps in [CLAUDE.md](CLAUDE.md), which is written for coding agents and
