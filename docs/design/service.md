@@ -17,6 +17,8 @@ are in the [glossary](../DESIGN.md#glossary).
     2026-09-14)](#it-runs-as-a-systemd-service-deploycatdetectorservicein-2026-09-14)
   - [A timer deploys what the `deploy` branch names
     (2026-12-06)](#a-timer-deploys-what-the-deploy-branch-names-2026-12-06)
+  - [CI moves the `deploy` branch
+    (2026-12-14)](#ci-moves-the-deploy-branch-2026-12-14)
   - [After an unclean stop the camera stays busy ~10-15
     s](#after-an-unclean-stop-the-camera-stays-busy-10-15-s)
   - [A capture stall ends the process (roadmap
@@ -177,8 +179,27 @@ The deploy line holds the repository, the commit, a dirty flag (always `no`,
 since a dirty checkout is skipped), the host, the UTC time and the result, and
 goes to the journal too. Whoever can move `deploy` in the repository
 `DEPLOY_REPO` names runs code as the checkout's owner on the Pi within 10
-minutes, and as root once root re-runs `install-service.sh`; while the branch is
-moved by hand, that is whoever can push to the repository.
+minutes, and as root once root re-runs `install-service.sh`. Without a branch
+rule on GitHub, that is whoever can push to the repository.
+
+### CI moves the `deploy` branch (2026-12-14)
+
+The `deploy` job in `.github/workflows/ci.yml` pushes its commit to `deploy`
+after the `check` and `install` jobs pass, on a push to `main`. All three are
+jobs of one workflow, so `needs:` holds the push until both pass in the same
+run: a failed or unfinished check never moves the branch. A separate workflow
+on `workflow_run` would start once per finished workflow, have to look up the
+other's result for the same commit, and run only from `main`'s copy, so none of
+it could be tried before a merge.
+
+The push is a plain one, so it only ever moves `deploy` forward. A re-run of an
+older commit, or a branch moved by hand to a commit `main` lacks, is refused and
+the job fails, which shows. It runs from a checkout with every branch's history:
+the default one-commit checkout cannot see `deploy`'s commit, so it refuses
+every push. Only this job's token may write; the others read. The branch rule
+meant for `deploy`, a ruleset on GitHub that the repository's owner sets, lets
+only this job and the repository's admin update it, so the hand move still
+works and nobody else's push runs on the Pi.
 
 ### After an unclean stop the camera stays busy ~10-15 s
 

@@ -168,6 +168,9 @@ when the Pi goes quiet.
    git push origin main:deploy
    ```
 
+   After that, CI moves `deploy` forward to each commit on `main` whose checks
+   pass, and the hand move above still works.
+
    To see which commit runs, and what the last checks did:
 
    ```
