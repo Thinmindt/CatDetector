@@ -165,7 +165,8 @@ when the Pi goes quiet.
    to ship what is on `main`, the first time before the script runs:
 
    ```
-   git push origin main:deploy
+   git fetch origin
+   git push origin origin/main:deploy
    ```
 
    After that, CI moves `deploy` forward to each commit on `main` whose checks
@@ -173,21 +174,23 @@ when the Pi goes quiet.
    only runs on `main` can read. To set it up, in the repository's settings on
    GitHub:
 
+   - Under Rules, add a branch ruleset for `deploy` that restricts creations,
+     updates and deletions, with Deploy keys and Repository admin allowed to
+     bypass it. Add a tag ruleset for `deploy` that restricts creations, with
+     no one allowed to bypass it: the Pi fetches the name `deploy`, and a tag
+     of that name would win over the branch.
    - Under Environments, add one named `deploy`, and limit its deployment
      branches to `main`.
-   - Make a key pair with `ssh-keygen -t ed25519 -N '' -f deploy_key`. Add
-     `deploy_key.pub` under Deploy keys, with write access, and the contents of
-     `deploy_key` as the `deploy` environment's secret `DEPLOY_KEY`. Then
-     delete both files.
-   - Under Rules, add a branch ruleset for `deploy` that restricts creations,
-     updates and deletions and blocks force pushes, with Deploy keys and
-     Repository admin allowed to bypass it.
+   - On your own computer, not the Pi and outside any checkout, make a key pair
+     with `ssh-keygen -t ed25519 -N '' -f deploy_key`. Add `deploy_key.pub`
+     under Deploy keys, with write access, and the contents of `deploy_key` as
+     the `deploy` environment's secret `DEPLOY_KEY`. Then delete both files.
 
-   Whoever can move `deploy` runs code on the Pi, so add the ruleset before the
+   Whoever can move `deploy` runs code on the Pi, so add the rulesets before the
    script runs with `DEPLOY_REPO` set, whether or not CI moves the branch.
 
    Move `deploy` by hand only to a commit already on `main`. From any other,
-   CI's pushes are refused until you put it back:
+   CI's pushes are refused until the repository's admin puts it back:
 
    ```
    git fetch origin
@@ -200,7 +203,7 @@ when the Pi goes quiet.
    repository `DEPLOY_REPO` names:
 
    ```
-   git fetch https://github.com/you/catdetector deploy
+   git fetch https://github.com/you/catdetector refs/heads/deploy
    git reset --keep FETCH_HEAD
    uv sync --locked
    sudo systemctl restart catdetector
