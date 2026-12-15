@@ -280,7 +280,9 @@ def test_a_branch_moved_back_after_a_deploy_cut_off_is_skipped(pi: Pi) -> None:
 
 def readme_commands(after: str) -> list[str]:
     """The lines of the README's first fenced block after the text `after`."""
-    block = (ROOT / "README.md").read_text().partition(after)[2].split("```")[1]
+    readme = (ROOT / "README.md").read_text()
+    assert after in readme, f"README.md no longer says {after!r}"
+    block = readme.partition(after)[2].split("```")[1]
     return [line.strip() for line in block.strip().splitlines()]
 
 
