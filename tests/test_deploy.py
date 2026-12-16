@@ -278,6 +278,61 @@ def test_a_branch_moved_back_after_a_deploy_cut_off_is_skipped(pi: Pi) -> None:
     assert result.stdout == f"skipped: {ahead}\n"
 
 
+def readme_commands(after: str) -> list[str]:
+    """The lines of the README's first fenced block after the text `after`."""
+    readme = (ROOT / "README.md").read_text()
+    assert after in readme, f"README.md no longer says {after!r}"
+    block = readme.partition(after)[2].split("```")[1]
+    return [line.strip() for line in block.strip().splitlines()]
+
+
+def move_deploy_off_main(pi: Pi) -> str:
+    git(pi.upstream, "switch", "-q", "-c", "by-hand")
+    off_main = pi.move_deploy("off main")
+    git(pi.upstream, "switch", "-q", "main")
+    return off_main
+
+
+def test_the_readme_moves_deploy_to_main_from_a_stale_clone(pi: Pi) -> None:
+    admin = pi.tmp / "admin"
+    git(pi.tmp, "clone", "-q", str(pi.upstream), str(admin))
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+    git(admin, *identity, "commit", "-q", "--allow-empty", "-m", "unpushed")
+
+    def run(after: str) -> str:
+        for command in readme_commands(after):
+            git(admin, *command.split()[1:])
+        return git(pi.upstream, "rev-parse", "deploy")
+
+    newer = pi.commit(pi.upstream, "newer")
+    assert run("the first time before the script runs:") == newer
+    newest = pi.commit(pi.upstream, "newest")
+    move_deploy_off_main(pi)
+    assert run("until the repository's admin puts it back:") == newest
+
+
+def test_the_readme_puts_a_pi_back_after_a_hand_move_off_main(pi: Pi) -> None:
+    off_main = move_deploy_off_main(pi)
+    pi.run()
+    git(pi.upstream, "branch", "-f", "deploy", "main")
+    newer = pi.move_deploy("newer")
+    assert pi.run().stdout.startswith("skipped: the checkout has commits")
+    git(pi.upstream, "tag", "deploy", off_main)
+
+    fetch, reset, sync, restart = readme_commands("repository `DEPLOY_REPO` names:")
+    for command in (fetch, reset):
+        url = "https://github.com/you/catdetector"
+        git(pi.checkout, *command.replace(url, str(pi.upstream)).split()[1:])
+    assert pi.head() == newer, "the README's way back took the tag, not the branch"
+    assert (sync, restart) == ("uv sync --locked", "sudo systemctl restart catdetector")
+    git(pi.upstream, "tag", "-d", "deploy")
+    pi.run()
+    newest = pi.move_deploy("newest")
+    pi.run()
+
+    assert pi.head() == newest
+
+
 def test_a_rollback_leaves_a_branch_checked_out_during_it_alone(pi: Pi) -> None:
     good = pi.move_deploy("good")
     pi.run()

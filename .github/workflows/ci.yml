@@ -1,0 +1,79 @@
+name: ci
+
+on:
+  push:
+    branches-ignore: [deploy]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Each commit on main has a group of its own, so no run on main cancels or
+# waits for another; elsewhere a newer run cancels the older.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      # The page's JavaScript is linted with eslint, pinned by package-lock.json.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      # The tests extract frames from real clips through ffmpeg; cv2 needs libGL.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libgl1
+      # picamera2 is an apt package on Raspberry Pi OS only; the suite stubs it.
+      - run: uv sync --locked
+      - run: bash scripts/check.sh
+
+  # The README's install steps, run as written on a clean Debian trixie by an ordinary
+  # user with sudo, then the tests. Only what needs a Raspberry Pi is left out: see
+  # scripts/readme_install.py.
+  install:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      # Raspberry Pi OS ships these, and a first user who can sudo; a bare container
+      # has neither. apt's prompts, answered by hand at a terminal, are answered here.
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git python3 sudo
+      - run: |
+          useradd --create-home pi
+          echo 'pi ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/pi
+          echo 'Defaults env_keep += "DEBIAN_FRONTEND"' > /etc/sudoers.d/frontend
+          echo 'APT::Get::Assume-Yes "true";' > /etc/apt/apt.conf.d/90assume-yes
+      - uses: actions/checkout@v4
+      - run: chown -R pi "$GITHUB_WORKSPACE"
+      - run: python3 scripts/readme_install.py README.md | tee /tmp/install.sh
+      - run: su pi -c "cd '$GITHUB_WORKSPACE' && bash -eux /tmp/install.sh"
+      - run: su pi -c "cd '$GITHUB_WORKSPACE' && . \$HOME/.local/bin/env && uv run pytest"
+
+  # Moves the deploy branch, which an installation's Pi runs, to a commit on main
+  # whose check and install passed. It pushes with the deploy key, a secret of the
+  # deploy environment, which only main may use. The push is refused unless it
+  # moves deploy forward, which needs every branch's history to tell; a refused
+  # push still passes if deploy, fetched again, already holds the commit.
+  deploy:
+    needs: [check, install]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: deploy
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+      - run: |
+          git push origin HEAD:refs/heads/deploy ||
+            { git fetch -q origin refs/heads/deploy && git merge-base --is-ancestor HEAD FETCH_HEAD; } ||
+            { echo "::error::deploy was not moved. If it is on a commit main lacks, put it back as the README's install step 7 says."; exit 1; }

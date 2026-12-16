@@ -165,7 +165,50 @@ when the Pi goes quiet.
    to ship what is on `main`, the first time before the script runs:
 
    ```
-   git push origin main:deploy
+   git fetch origin
+   git push origin origin/main:deploy
+   ```
+
+   After that, CI moves `deploy` forward to each commit on `main` whose checks
+   pass, and the hand move above still works. CI pushes with a deploy key that
+   only runs on `main` can read. To set it up, in the repository's settings on
+   GitHub:
+
+   - Under Rules, add a branch ruleset for `deploy` that restricts creations,
+     updates and deletions, with Deploy keys and Repository admin allowed to
+     bypass it.
+   - Under Environments, add one named `deploy`, and limit its deployment
+     branches to `main`.
+   - On your own computer, not the Pi and outside any checkout, make a key pair
+     with `ssh-keygen -t ed25519 -N '' -f deploy_key`. Add `deploy_key.pub`
+     under Deploy keys, with write access, and the contents of `deploy_key` as
+     the `deploy` environment's secret `DEPLOY_KEY`. Then delete both files.
+
+   Whoever can move `deploy` runs code on the Pi, so add the ruleset before the
+   script runs with `DEPLOY_REPO` set, whether or not CI moves the branch. The
+   Pi fetches the short name `deploy`, and git takes a tag, or a ref such as
+   `refs/deploy`, of that name over the branch, which no ruleset fully guards.
+   Until it fetches `refs/heads/deploy`, set `DEPLOY_REPO` only to a repository
+   where no one but you can push.
+
+   Move `deploy` by hand only to a commit already on `main`. From any other,
+   CI's pushes are refused until the repository's admin puts it back:
+
+   ```
+   git fetch origin
+   git push --force origin origin/main:deploy
+   ```
+
+   If the Pi already ran that other commit, it skips every deploy after it, and
+   the journal says the checkout has commits the deploy branch does not. Put it
+   back as the checkout's owner, in the checkout, on `main`, fetching from the
+   repository `DEPLOY_REPO` names:
+
+   ```
+   git fetch https://github.com/you/catdetector refs/heads/deploy
+   git reset --keep FETCH_HEAD
+   uv sync --locked
+   sudo systemctl restart catdetector
    ```
 
    To see which commit runs, and what the last checks did:
@@ -418,8 +461,9 @@ npm run vendor               # after changing d3's version in package.json
 check, mypy, eslint, a check that the committed d3 matches the version
 `package.json` pins, and pytest, whose tests include the documents' own: links,
 settings, options, keys, spelling and readability. GitHub Actions runs the same
-script on every push, and every commit must pass it. A second job runs this
-README's install steps on a clean Debian, then the tests. Read
+script on every push to a branch other than `deploy`, and every commit must pass
+it. A second job runs this README's install steps on a clean Debian, then the
+tests. Read
 [docs/DESIGN.md](docs/DESIGN.md) and the decisions behind the part you change
 before changing behavior, [docs/STYLE.md](docs/STYLE.md) before writing code,
 and the traps in [CLAUDE.md](CLAUDE.md), which is written for coding agents and
