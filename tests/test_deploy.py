@@ -164,6 +164,16 @@ def test_a_moved_branch_deploys_once_and_says_what_runs(pi: Pi) -> None:
     assert pi.restarts() == 1
 
 
+@pytest.mark.parametrize("ref", ["refs/tags/deploy", "refs/deploy"])
+def test_another_ref_named_deploy_is_not_deployed(pi: Pi, ref: str) -> None:
+    other = git(pi.upstream, "commit-tree", "-p", "HEAD", "-m", "other", "HEAD^{tree}")
+    git(pi.upstream, "update-ref", ref, other)
+    sha = pi.move_deploy("second")
+
+    assert pi.run().returncode == 0
+    assert pi.head() == sha
+
+
 def test_a_checkout_at_the_branch_is_recorded_without_a_restart(pi: Pi) -> None:
     result = pi.run()
 

@@ -59,7 +59,7 @@ git_ diff --quiet HEAD || skip "the checkout has uncommitted changes to tracked 
 [ "$(systemctl is-active catdetector.service)" != inactive ] ||
     skip "the service is stopped"
 
-as_owner timeout "$fetch_timeout" git -C "$checkout" fetch --quiet "$repo_url" deploy
+as_owner timeout "$fetch_timeout" git -C "$checkout" fetch --quiet "$repo_url" refs/heads/deploy
 target=$(git_ rev-parse FETCH_HEAD)
 head=$(git_ rev-parse HEAD)
 deployed=$(sed -n 's/.* commit=\([0-9a-f]*\) .*/\1/p' "$state/deployed" 2>/dev/null || true)

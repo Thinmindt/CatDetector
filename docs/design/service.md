@@ -180,8 +180,7 @@ since a dirty checkout is skipped), the host, the UTC time and the result, and
 goes to the journal too. Whoever can move `deploy` in the repository
 `DEPLOY_REPO` names runs code as the checkout's owner on the Pi within 10
 minutes, and as root once root re-runs `install-service.sh`. The next decision
-limits who can move the branch; while `deploy.sh` fetches the short name
-`deploy`, a writer can still steer the Pi without moving it (below).
+limits who can move the branch.
 
 ### CI moves the `deploy` branch (2026-12-14)
 
@@ -215,13 +214,11 @@ a workflow of its own. Without the key, the job falls back to the read-only
 token, the push is refused, and the job fails. The README's install step says
 how to set the key, the environment and the ruleset up.
 
-The ruleset guards the branch, not the name. `deploy.sh` fetches the short name
-`deploy`, and git takes `refs/deploy`, then a tag `deploy`, over the branch
-(checked on git 2.43). No ruleset covers `refs/deploy`, and the branch
-ruleset does not cover the tag, so any writer could choose the Pi's commit
-while the script fetches that name. It must fetch `refs/heads/deploy` before
-`DEPLOY_REPO` names a repository others can push to; until then the README says
-to name one only you can push to.
+The ruleset guards the branch, not the name, so `deploy.sh` fetches the branch
+by its full name, `refs/heads/deploy` (2026-12-22). Given the short name
+`deploy`, git takes `refs/deploy`, then a tag `deploy`, over the branch (checked
+on git 2.43), and no branch ruleset covers either, so any writer could choose
+the Pi's commit.
 
 The push is a plain one, so it only ever moves `deploy` forward. When it is
 refused, the job fetches `deploy` again and passes if it already holds the
