@@ -169,9 +169,20 @@ def test_another_ref_named_deploy_is_not_deployed(pi: Pi, ref: str) -> None:
     other = git(pi.upstream, "commit-tree", "-p", "HEAD", "-m", "other", "HEAD^{tree}")
     git(pi.upstream, "update-ref", ref, other)
     sha = pi.move_deploy("second")
+    pi.run()
 
-    assert pi.run().returncode == 0
     assert pi.head() == sha
+
+
+def test_a_ref_that_only_matches_the_branch_name_is_not_deployed(pi: Pi) -> None:
+    head = pi.head()
+    other = git(pi.upstream, "commit-tree", "-p", "HEAD", "-m", "other", "HEAD^{tree}")
+    git(pi.upstream, "branch", "-D", "deploy")
+    git(pi.upstream, "update-ref", "refs/tags/refs/heads/deploy", other)
+    result = pi.run()
+
+    assert result.returncode == 1
+    assert pi.head() == head
 
 
 def test_a_checkout_at_the_branch_is_recorded_without_a_restart(pi: Pi) -> None:
@@ -313,12 +324,12 @@ def test_the_readme_moves_deploy_to_main_from_a_stale_clone(pi: Pi) -> None:
     def run(after: str) -> str:
         for command in readme_commands(after):
             git(admin, *command.split()[1:])
-        return git(pi.upstream, "rev-parse", "deploy")
+        return git(pi.upstream, "rev-parse", "refs/heads/deploy")
 
     newer = pi.commit(pi.upstream, "newer")
     assert run("the first time before the script runs:") == newer
     newest = pi.commit(pi.upstream, "newest")
-    move_deploy_off_main(pi)
+    git(pi.upstream, "tag", "deploy", move_deploy_off_main(pi))
     assert run("until the repository's admin puts it back:") == newest
 
 

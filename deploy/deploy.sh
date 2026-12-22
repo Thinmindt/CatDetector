@@ -60,6 +60,10 @@ git_ diff --quiet HEAD || skip "the checkout has uncommitted changes to tracked 
     skip "the service is stopped"
 
 as_owner timeout "$fetch_timeout" git -C "$checkout" fetch --quiet "$repo_url" refs/heads/deploy
+if ! grep -q "branch 'deploy' of " "$(git_ rev-parse --absolute-git-dir)/FETCH_HEAD"; then
+    echo "stopped: $repo_url has no deploy branch"
+    exit 1
+fi
 target=$(git_ rev-parse FETCH_HEAD)
 head=$(git_ rev-parse HEAD)
 deployed=$(sed -n 's/.* commit=\([0-9a-f]*\) .*/\1/p' "$state/deployed" 2>/dev/null || true)

@@ -215,10 +215,12 @@ token, the push is refused, and the job fails. The README's install step says
 how to set the key, the environment and the ruleset up.
 
 The ruleset guards the branch, not the name, so `deploy.sh` fetches the branch
-by its full name, `refs/heads/deploy` (2026-12-22). Given the short name
-`deploy`, git takes `refs/deploy`, then a tag `deploy`, over the branch (checked
-on git 2.43), and no branch ruleset covers either, so any writer could choose
-the Pi's commit.
+by its full name, `refs/heads/deploy`, and stops when git reports that what it
+fetched is not that branch (2026-12-22). Given the short name `deploy`, git
+takes `refs/deploy`, then a tag `deploy`, over the branch, and while the branch
+is missing even the full name matches a ref such as a tag named
+`refs/heads/deploy` (checked on git 2.43). No branch ruleset covers any of
+these, so any writer could otherwise choose the Pi's commit.
 
 The push is a plain one, so it only ever moves `deploy` forward. When it is
 refused, the job fetches `deploy` again and passes if it already holds the
