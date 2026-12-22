@@ -174,11 +174,14 @@ def test_another_ref_named_deploy_is_not_deployed(pi: Pi, ref: str) -> None:
     assert pi.head() == sha
 
 
-def test_a_ref_that_only_matches_the_branch_name_is_not_deployed(pi: Pi) -> None:
+@pytest.mark.parametrize(
+    "ref", ["refs/tags/refs/heads/deploy", "refs/heads/refs/heads/deploy"]
+)
+def test_a_ref_matching_only_the_full_name_is_not_deployed(pi: Pi, ref: str) -> None:
     head = pi.head()
     other = git(pi.upstream, "commit-tree", "-p", "HEAD", "-m", "other", "HEAD^{tree}")
     git(pi.upstream, "branch", "-D", "deploy")
-    git(pi.upstream, "update-ref", "refs/tags/refs/heads/deploy", other)
+    git(pi.upstream, "update-ref", ref, other)
     result = pi.run()
 
     assert result.returncode == 1
