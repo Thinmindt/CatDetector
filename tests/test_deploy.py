@@ -304,6 +304,7 @@ def move_deploy_off_main(pi: Pi) -> str:
 
 
 def test_the_readme_moves_deploy_to_main_from_a_stale_clone(pi: Pi) -> None:
+    git(pi.upstream, "branch", "-D", "deploy")
     admin = pi.tmp / "admin"
     git(pi.tmp, "clone", "-q", str(pi.upstream), str(admin))
     identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")

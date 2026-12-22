@@ -166,7 +166,7 @@ when the Pi goes quiet.
 
    ```
    git fetch origin
-   git push origin origin/main:deploy
+   git push origin origin/main:refs/heads/deploy
    ```
 
    After that, CI moves `deploy` forward to each commit on `main` whose checks
@@ -192,7 +192,7 @@ when the Pi goes quiet.
 
    ```
    git fetch origin
-   git push --force origin origin/main:deploy
+   git push --force origin origin/main:refs/heads/deploy
    ```
 
    If the Pi already ran that other commit, it skips every deploy after it, and
