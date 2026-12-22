@@ -166,7 +166,7 @@ when the Pi goes quiet.
 
    ```
    git fetch origin
-   git push origin origin/main:deploy
+   git push origin origin/main:refs/heads/deploy
    ```
 
    After that, CI moves `deploy` forward to each commit on `main` whose checks
@@ -185,18 +185,14 @@ when the Pi goes quiet.
      the `deploy` environment's secret `DEPLOY_KEY`. Then delete both files.
 
    Whoever can move `deploy` runs code on the Pi, so add the ruleset before the
-   script runs with `DEPLOY_REPO` set, whether or not CI moves the branch. The
-   Pi fetches the short name `deploy`, and git takes a tag, or a ref such as
-   `refs/deploy`, of that name over the branch, which no ruleset fully guards.
-   Until it fetches `refs/heads/deploy`, set `DEPLOY_REPO` only to a repository
-   where no one but you can push.
+   script runs with `DEPLOY_REPO` set, whether or not CI moves the branch.
 
    Move `deploy` by hand only to a commit already on `main`. From any other,
    CI's pushes are refused until the repository's admin puts it back:
 
    ```
    git fetch origin
-   git push --force origin origin/main:deploy
+   git push --force origin origin/main:refs/heads/deploy
    ```
 
    If the Pi already ran that other commit, it skips every deploy after it, and

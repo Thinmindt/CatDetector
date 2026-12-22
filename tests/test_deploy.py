@@ -164,6 +164,30 @@ def test_a_moved_branch_deploys_once_and_says_what_runs(pi: Pi) -> None:
     assert pi.restarts() == 1
 
 
+@pytest.mark.parametrize("ref", ["refs/tags/deploy", "refs/deploy"])
+def test_another_ref_named_deploy_is_not_deployed(pi: Pi, ref: str) -> None:
+    other = git(pi.upstream, "commit-tree", "-p", "HEAD", "-m", "other", "HEAD^{tree}")
+    git(pi.upstream, "update-ref", ref, other)
+    sha = pi.move_deploy("second")
+    pi.run()
+
+    assert pi.head() == sha
+
+
+@pytest.mark.parametrize(
+    "ref", ["refs/tags/refs/heads/deploy", "refs/heads/refs/heads/deploy"]
+)
+def test_a_ref_matching_only_the_full_name_is_not_deployed(pi: Pi, ref: str) -> None:
+    head = pi.head()
+    other = git(pi.upstream, "commit-tree", "-p", "HEAD", "-m", "other", "HEAD^{tree}")
+    git(pi.upstream, "branch", "-D", "deploy")
+    git(pi.upstream, "update-ref", ref, other)
+    result = pi.run()
+
+    assert result.returncode == 1
+    assert pi.head() == head
+
+
 def test_a_checkout_at_the_branch_is_recorded_without_a_restart(pi: Pi) -> None:
     result = pi.run()
 
@@ -294,6 +318,7 @@ def move_deploy_off_main(pi: Pi) -> str:
 
 
 def test_the_readme_moves_deploy_to_main_from_a_stale_clone(pi: Pi) -> None:
+    git(pi.upstream, "branch", "-D", "deploy")
     admin = pi.tmp / "admin"
     git(pi.tmp, "clone", "-q", str(pi.upstream), str(admin))
     identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
@@ -302,12 +327,12 @@ def test_the_readme_moves_deploy_to_main_from_a_stale_clone(pi: Pi) -> None:
     def run(after: str) -> str:
         for command in readme_commands(after):
             git(admin, *command.split()[1:])
-        return git(pi.upstream, "rev-parse", "deploy")
+        return git(pi.upstream, "rev-parse", "refs/heads/deploy")
 
     newer = pi.commit(pi.upstream, "newer")
     assert run("the first time before the script runs:") == newer
     newest = pi.commit(pi.upstream, "newest")
-    move_deploy_off_main(pi)
+    git(pi.upstream, "tag", "deploy", move_deploy_off_main(pi))
     assert run("until the repository's admin puts it back:") == newest
 
 
