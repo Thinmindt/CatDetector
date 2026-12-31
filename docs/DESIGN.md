@@ -231,13 +231,16 @@ The 12 decisions behind it, with their evidence, and an example of a sidecar:
 ## Running as a service
 
 The detector runs as the `catdetector` systemd unit, built from
-`deploy/catdetector.service.in`. `main.py` builds the pieces in an order that
-lets each fail without taking the rest down, then `monitor()` starts frame
-distribution, opens the review half and serves the page, and blocks on the main
-thread watching the age of the last frame. The review open waits up to 60 s on a
-`--regroup`'s lock; frames are recorded meanwhile, and the stall check starts
-only once the open returns. There are three ways out, told apart by the exit
-code, which is what tells systemd whether to restart.
+`deploy/catdetector.service.in`. The camera must open or the process exits and
+systemd retries; after that the recorder and the review half may each fail to
+build and the page still comes up. `main.py` builds the recorder, then
+`monitor()` starts frame distribution, opens the review half and serves the
+page, and blocks on the main thread watching the age of the last frame. The
+review open waits up to 60 s on a `--regroup`'s lock; frames are recorded
+meanwhile, and the stall check starts only once the open returns. There are
+three ways out: a clean stop, a stall and a crash. The exit code tells a clean
+stop (0, not restarted) from the other two (non-zero, restarted), and the log
+says which of those it was.
 
 ```mermaid
 flowchart TB
@@ -256,7 +259,7 @@ flowchart TB
   restart --> systemd
 ```
 
-The 10 decisions behind it, with their evidence:
+The 11 decisions behind it, with their evidence:
 [design/service.md](design/service.md#running-as-a-service).
 
 ## From clips to events

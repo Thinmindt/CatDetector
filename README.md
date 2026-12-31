@@ -453,10 +453,11 @@ uv run ruff format .         # format
 npm run vendor               # after changing d3's version in package.json
 ```
 
-`check.sh` runs the privacy check, shellcheck, codespell, ruff, the format
-check, mypy, eslint, a check that the committed d3 matches the version
-`package.json` pins, and pytest, whose tests include the documents' own: links,
-settings, options, keys, spelling and readability. GitHub Actions runs the same
+`check.sh` runs the privacy check, the secrets check, shellcheck, codespell,
+ruff, the format check, mypy, eslint, a check that the committed d3 matches the
+version `package.json` pins, and pytest, whose tests include the documents' own:
+links, settings, options, keys, spelling and readability. The secrets check's
+first run downloads its scanner, and fails offline. GitHub Actions runs the same
 script on every push to a branch other than `deploy`, and every commit must pass
 it. A second job runs this README's install steps on a clean Debian, then the
 tests. Read

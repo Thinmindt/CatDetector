@@ -26,7 +26,7 @@ pipeline twice.
 
 ## Where things stand
 
-As of 2026-10-11.
+As of 2026-12-31.
 
 **Built:**
 
@@ -40,7 +40,11 @@ As of 2026-10-11.
 - `--calibrate`, which counts a data run and proposes its settings (A.2);
 - checks that hold the documents to the code: links, citations, settings and the
   figures they quote, and a CI job that installs from the README on a clean
-  Debian (C.8).
+  Debian (C.8);
+- a check that no secret is committed, among the gates every commit must pass;
+- an optional timer on the Pi that deploys the commit the `deploy` branch names,
+  checks it and rolls back a failure;
+- a CI job that moves `deploy` forward when the checks on `main` pass.
 
 **Under way:**
 
