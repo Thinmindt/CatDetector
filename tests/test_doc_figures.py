@@ -40,7 +40,8 @@ MB_A_MINUTE = H264_BITRATE * 60 / 8 / 1e6
 UNIT = (ROOT / "deploy" / "catdetector.service.in").read_text()
 RESTART_SECONDS = re.findall(r"^RestartSec=(\d+)$", UNIT, re.MULTILINE)[0]
 STOP_SECONDS = int(re.findall(r"^TimeoutStopSec=(\d+)$", UNIT, re.MULTILINE)[0])
-TIMER = (ROOT / "deploy" / "catdetector-deploy.timer").read_text()
+TIMER_UNIT = ROOT / "deploy" / "catdetector-deploy.timer"
+TIMER = TIMER_UNIT.read_text()
 BOOT_MINUTES = re.findall(r"^OnBootSec=(\d+)min$", TIMER, re.MULTILINE)[0]
 PERIOD_MINUTES = re.findall(r"^OnUnitActiveSec=(\d+)min$", TIMER, re.MULTILINE)[0]
 DEPLOY = (ROOT / "deploy" / "deploy.sh").read_text()
@@ -139,6 +140,8 @@ FIGURES = [
         "CLAUDE.md",
         f"~{s(round(int(DEFAULTS['MOG2_HISTORY']) / CAMERA_FPS))} at the default",
     ),
+    ("CLAUDE.md", f"`systemctl is-active {TIMER_UNIT.name}`"),
+    ("CLAUDE.md", f"within about {PERIOD_MINUTES} minutes of CI passing on `main`"),
 ]
 
 
