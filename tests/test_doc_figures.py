@@ -48,6 +48,8 @@ DEPLOY = (ROOT / "deploy" / "deploy.sh").read_text()
 HEALTH_SECONDS = int(re.findall(r"^health_window=(\d+)$", DEPLOY, re.MULTILINE)[0])
 FETCH_SECONDS = re.findall(r"^fetch_timeout=(\d+)$", DEPLOY, re.MULTILINE)[0]
 ROLLBACK_MINUTES = (2 * STOP_SECONDS + 2 * HEALTH_SECONDS) / 60
+SERVICE_PAGE = ROOT / "docs" / "design" / "service.md"
+SERVICE_DECISIONS = len(re.findall(r"^### ", SERVICE_PAGE.read_text(), re.MULTILINE))
 NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight"]
 
 
@@ -80,6 +82,13 @@ FIGURES = [
     ("docs/DESIGN.md", f"{s(STALL_EXIT_DEADLINE_SECONDS)} timer armed"),
     ("docs/DESIGN.md", f"`os._exit(1)` {s(STALL_EXIT_DEADLINE_SECONDS)} after a stall"),
     ("docs/DESIGN.md", f"Restart=on-failure after RestartSec={RESTART_SECONDS}"),
+    (
+        "docs/DESIGN.md",
+        (
+            f"The {SERVICE_DECISIONS} decisions behind it, with their evidence: "
+            f"[design/{SERVICE_PAGE.name}]"
+        ),
+    ),
     ("docs/DESIGN.md", f"stride = ⌈n / {MAX_TILES}⌉"),
     ("docs/DESIGN.md", f"(fewer past {MAX_TILES})"),
     ("docs/DESIGN.md", f"up to {s(BUFFER_SECONDS)} from the ring buffer"),
