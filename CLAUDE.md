@@ -227,7 +227,7 @@ timer as on, don't pull, and say so.
 | on | not merged | `git checkout main`, `uv sync --locked`, restart: with no new commit on `deploy` the timer restarts nothing, so the service would keep running the branch |
 | off | merged | `git checkout main`, `git pull`, `uv sync --locked`, restart, then check that `localhost:5000/api/status` shows `"recorder": true`: nothing else brings the merge |
 | off | not merged | `git checkout main`, `uv sync --locked`, restart: the venv may still hold the branch's packages |
-| either | the checkout is already on `main`, and the service runs it | nothing: no pull, no restart |
+| on | the checkout is already on `main`, and the service runs it | nothing: no pull, no restart |
 
 A pull by hand with the timer on skips the deploy's package update, health check
 and rollback, because once `deploy` reaches that commit the timer finds it
