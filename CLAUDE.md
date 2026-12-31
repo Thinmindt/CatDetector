@@ -209,14 +209,17 @@ you restart it.
 Before you switch branches, or stop or restart the service, run `systemctl
 is-active catdetector-deploy.service`, and wait while it prints `activating`: a
 deploy is running. A restart by hand during its health check makes it roll back,
-and one during the rollback can stop every later deploy until someone repairs
-the Pi. This goes for the start of a trial too.
+and that commit isn't tried again until `deploy` moves. One during the rollback
+can stop every later deploy until someone repairs the Pi. So check at the start
+of a trial, and when you go back to `main`, check again right before the
+restart: once the checkout is on `main`, the timer can start a deploy.
 
 When you are finished with a branch, what to do depends on the deploy timer (the
 README's install step 7). `systemctl is-active catdetector-deploy.timer` prints
-`active` when it is on; anything else means off, paused or never installed. If
-you can't run that command on the Pi, treat the timer as on, don't pull, and say
-so.
+`active` when it is on. Another state, such as `inactive`, means off, paused or
+never installed; the command exits non-zero then, which is no error. If it
+prints an error instead of a state, or you can't run it on the Pi, treat the
+timer as on, don't pull, and say so.
 
 | timer | the branch | do |
 |---|---|---|
