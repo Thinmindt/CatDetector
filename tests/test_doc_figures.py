@@ -40,13 +40,16 @@ MB_A_MINUTE = H264_BITRATE * 60 / 8 / 1e6
 UNIT = (ROOT / "deploy" / "catdetector.service.in").read_text()
 RESTART_SECONDS = re.findall(r"^RestartSec=(\d+)$", UNIT, re.MULTILINE)[0]
 STOP_SECONDS = int(re.findall(r"^TimeoutStopSec=(\d+)$", UNIT, re.MULTILINE)[0])
-TIMER = (ROOT / "deploy" / "catdetector-deploy.timer").read_text()
+TIMER_UNIT = ROOT / "deploy" / "catdetector-deploy.timer"
+TIMER = TIMER_UNIT.read_text()
 BOOT_MINUTES = re.findall(r"^OnBootSec=(\d+)min$", TIMER, re.MULTILINE)[0]
 PERIOD_MINUTES = re.findall(r"^OnUnitActiveSec=(\d+)min$", TIMER, re.MULTILINE)[0]
 DEPLOY = (ROOT / "deploy" / "deploy.sh").read_text()
 HEALTH_SECONDS = int(re.findall(r"^health_window=(\d+)$", DEPLOY, re.MULTILINE)[0])
 FETCH_SECONDS = re.findall(r"^fetch_timeout=(\d+)$", DEPLOY, re.MULTILINE)[0]
 ROLLBACK_MINUTES = (2 * STOP_SECONDS + 2 * HEALTH_SECONDS) / 60
+SERVICE_PAGE = ROOT / "docs" / "design" / "service.md"
+SERVICE_DECISIONS = len(re.findall(r"^### ", SERVICE_PAGE.read_text(), re.MULTILINE))
 NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight"]
 
 
@@ -79,6 +82,13 @@ FIGURES = [
     ("docs/DESIGN.md", f"{s(STALL_EXIT_DEADLINE_SECONDS)} timer armed"),
     ("docs/DESIGN.md", f"`os._exit(1)` {s(STALL_EXIT_DEADLINE_SECONDS)} after a stall"),
     ("docs/DESIGN.md", f"Restart=on-failure after RestartSec={RESTART_SECONDS}"),
+    (
+        "docs/DESIGN.md",
+        (
+            f"The {SERVICE_DECISIONS} decisions behind it, with their evidence: "
+            f"[design/{SERVICE_PAGE.name}]"
+        ),
+    ),
     ("docs/DESIGN.md", f"stride = ⌈n / {MAX_TILES}⌉"),
     ("docs/DESIGN.md", f"(fewer past {MAX_TILES})"),
     ("docs/DESIGN.md", f"up to {s(BUFFER_SECONDS)} from the ring buffer"),
@@ -139,6 +149,8 @@ FIGURES = [
         "CLAUDE.md",
         f"~{s(round(int(DEFAULTS['MOG2_HISTORY']) / CAMERA_FPS))} at the default",
     ),
+    ("CLAUDE.md", f"`systemctl is-active {TIMER_UNIT.name}`"),
+    ("CLAUDE.md", f"within about {PERIOD_MINUTES} minutes of CI passing on `main`"),
 ]
 
 

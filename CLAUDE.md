@@ -124,14 +124,17 @@ queue with the reason beside it.
 
 ## Gates
 
-**Every gate must pass before every commit**: the privacy check, shellcheck,
-codespell, lint, format check, type check, the JavaScript lint, the vendored-d3
-check, tests. `scripts/check.sh` runs them; run it and report the result, and
-commit only when it exits 0 (piped into `tail`, its failure is lost).
-`.github/workflows/ci.yml` runs the same script on every push to a branch
+**Every gate must pass before every commit**: the privacy check, the secrets
+check, shellcheck, codespell, lint, format check, type check, the JavaScript
+lint, the vendored-d3 check, tests. The secrets check's first run downloads its
+scanner, and fails offline. `scripts/check.sh` runs them; run it and report the
+result, and commit only when it exits 0 (piped into `tail`, its failure is
+lost). `.github/workflows/ci.yml` runs the same script on every push to a branch
 other than `deploy` (its `check` job), and its `install` job runs the README's
 install steps on a clean Debian as an ordinary user, then the tests, so a
-README that no longer installs fails CI.
+README that no longer installs fails CI. On `main`, once both pass, its `deploy`
+job moves the `deploy` branch, which the Pi's deploy timer follows when it is
+on, to that commit.
 
 The tests include the documents' own promises (`tests/test_docs.py`). Links,
 anchors and citations resolve, in a comment or a unit file as much as in a
@@ -200,8 +203,43 @@ shell down with it. The same applies to `pkill -f`.
 checkout` plus `sudo systemctl restart catdetector` is how a branch is tried on
 the device before it is merged (a restart costs about two seconds before motion
 is armed again, plus the ring's pre-roll). So check `git branch --show-current`
-before assuming the service runs `main`, say which branch it is on when you
-restart it, and after a merge pull `main` and restart so the two agree again.
+before assuming the service runs `main`, and say which branch it is on whenever
+you restart it.
+
+Before you switch branches, or stop or restart the service, run `systemctl
+is-active catdetector-deploy.service`, and wait while it prints `activating`: a
+deploy is running. A restart by hand during its health check makes it roll back,
+and that commit isn't tried again until `deploy` moves. One during the rollback
+can stop every later deploy until someone repairs the Pi. So check at the start
+of a trial, and when you go back to `main`, check again right before the
+restart: once the checkout is on `main`, the timer can start a deploy.
+
+When you are finished with a branch, what to do depends on the deploy timer (the
+README's install step 7). `systemctl is-active catdetector-deploy.timer` prints
+`active` when it is on. Another state, such as `inactive`, means off, paused or
+never installed; the command exits non-zero then, which is no error. If it
+prints an error instead of a state, or you can't run it on the Pi, treat the
+timer as on, don't pull, and say so.
+
+| timer | the branch | do |
+|---|---|---|
+| on | merged | `git checkout main`, `uv sync --locked`, restart, and **don't pull**: the timer brings the merge within about 10 minutes of CI passing on `main`, and checks it |
+| on | not merged | `git checkout main`, `uv sync --locked`, restart: with no new commit on `deploy` the timer restarts nothing, so the service would keep running the branch |
+| off | merged | `git checkout main`, `git pull`, `uv sync --locked`, restart, then check that `localhost:5000/api/status` shows `"recorder": true`: nothing else brings the merge |
+| off | not merged | `git checkout main`, `uv sync --locked`, restart: the venv may still hold the branch's packages |
+| on | the checkout is already on `main`, and the service runs it | nothing: no pull, no restart |
+
+A pull by hand with the timer on skips the deploy's package update, health check
+and rollback, because once `deploy` reaches that commit the timer finds it
+already there and only records it. `cat /var/lib/catdetector/deployed` shows
+what the timer last did: `recorded` there, where `deployed` was expected, means
+a commit went live unchecked. A skip or a rollback leaves that line as it was
+and is in the journal.
+
+If the merge takes longer than the table says, read `journalctl -u
+catdetector-deploy` and report what it says; still don't pull. If CI failed on
+`main`, the `deploy` branch doesn't move and the Pi keeps the old commit, as it
+should: report that instead.
 
 **Testing the recorder without polluting the share.** `config.py` calls
 `load_dotenv()`, which does *not* override variables already in the environment,
